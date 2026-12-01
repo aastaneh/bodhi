@@ -1,0 +1,38 @@
+# The manual's screenshots (app/docs/img): ./build.sh --host, then
+#   app/build/host/bodhi_host app/tests/screens.txt app/docs/img
+# Each preset's monk singing; then MONKS 4 with the echo up: the choir, the aura, the stars
+wait 900
+key 7 down 90 40
+wait 1200
+shot screen-playing.png
+shot monk-rabten.png
+turn PRESET 1
+wait 800
+shot monk-dorje.png
+turn PRESET 1
+wait 800
+shot monk-jamyang.png
+turn PRESET 1
+wait 800
+shot monk-ngawang.png
+turn PRESET 1
+wait 800
+shot monk-tinley.png
+turn PRESET 1
+wait 800
+shot monk-monastary.png
+tap GLO
+wait 30
+turn K1 1
+wait 30
+turn K3 20
+wait 1500
+shot screen-choir.png
+tap HOME
+wait 30
+turn K4 20
+key 7 down 127 127
+wait 1500
+shot screen-trip.png
+key 7 up
+wait 800

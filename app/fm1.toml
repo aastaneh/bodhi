@@ -1,0 +1,28 @@
+# bodhi's build settings (fm1-base tools/build.py)
+name = "BODHI"                 # APP_NAME is in app.h; this names the build's files
+id_prefix = "FM-1_1081"        # package identity: dev FM-1_108100, releases FM-1_1081XXYYZZ (108: a mala's beads; free in the hub's catalogue 2026-12-01)
+usb_manufacturer = "bodhi"
+usb_product = "BODHI FM-1"
+# MonkSynth's DSP (dsp/monk, MIT), at -O2 apart from the unity build; dsp/monk_fm1.h sets it up for the FM-1
+# (fastmath.h instead of libm, no heap, its big tables in the pool)
+o2 = ["dsp/monk/voice.c", "dsp/monk/synth.c", "dsp/monk/delay.c"]
+o2_include = ["dsp/monk_fm1.h"]
+include = ["dsp/monk"]
+device_include = ["dsp/device_inc"]   # string.h for the freestanding firmware build
+words = "words.tsv"
+# No Bluetooth yet: JieLi's stack needs most of the RAM, and the engine's delay line takes ~147 KB of the pool.
+# ble_stack = "own" (smaller) is the way to bring it back.
+ble = false
+companion = true               # the saved settings as a file for a page (app.h APP_FILE_OBJS)
+# the site (tools/make_site.py, tools/publish_site.sh)
+tagline = "the chanting monk, on the FM-1"
+repo = "https://github.com/aastaneh/bodhi"
+licence = "GPL-3.0-only"
+credits = "Built on fm1-base and felucca-bsp (MPL-2.0); the voice is MonkSynth's DSP by Jonathan Taylor (MIT), after AudioNerdz's Delay Lama."
+# firmware.json, for firmware hubs (fm1-base docs/FIRMWARE-JSON.md)
+author = "Amin Astaneh"
+description = "A monophonic chanting-monk voice for the M-VAVE FM-1: formant-wave-function (FOF) singing from MonkSynth, played from the keys with key pressure opening the vowel, with glide, vibrato, unison and a stereo echo."
+tags = ["synth"]
+install = "https://aastaneh.github.io/bodhi/install/"   # base/tools/publish_site.sh app X.Y publishes it
+site = "https://aastaneh.github.io/bodhi/"
+screenshot = "app/docs/img/screen-playing.png"

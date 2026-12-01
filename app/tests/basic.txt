@@ -1,0 +1,120 @@
+# bodhi in the host simulator: ./build.sh --host, then
+#   app/build/host/bodhi_host app/tests/basic.txt app/build/host
+wait 600
+expect preset 0
+expect unison 1
+shot boot.png
+# a key sings: the note, a sound, the mouth open
+key 7 down 90
+wait 300
+expect note 60
+expect midi_out 1
+expect level >50
+wav chant.wav
+wait 1000
+wavstop
+expect peak_db_min -30
+shot playing.png
+# pressure opens the vowel past the knob's
+key 7 down 90 90
+wait 300
+expect press >40
+expect engine_vowel >600
+key 7 up
+wait 50
+expect note -1
+# a second key held over the first: the last one sings; letting it go, back to the first
+key 0 down 90
+wait 100
+key 12 down 90
+wait 100
+expect note 65
+key 12 up
+wait 100
+expect note 53
+key 0 up
+wait 800
+# the vowel from SELECT, the head from ALGO
+turn SELECT 5
+wait 30
+expect vowel >64
+turn ALGO -3
+wait 30
+expect head <64
+expect dirty 1
+# the pages: K1..K4 set what the page shows
+tap GLO
+wait 30
+expect page 4
+turn K1 2
+wait 50
+expect monks 3
+expect unison 3
+tap ENV
+wait 30
+expect page 2
+turn K4 10
+wait 30
+expect release >0
+# presets: MONASTARY sings with three monks
+turn PRESET -1
+wait 50
+expect preset 5
+expect monks 3
+expect unison 3
+midi 90 39 64
+wait 300
+expect note 57
+expect level >50
+midi 80 39 00
+wait 50
+# the pitch wheel moves the vowel (Delay Lama's), CC 12 the echo
+midi E0 7F 7F
+wait 30
+expect vowel 127
+midi B0 0C 00
+wait 30
+expect echo 0
+# octave
+tap OCT+
+wait 30
+expect octave 1
+key 7 down 90
+wait 200
+expect note 72
+key 7 up
+wait 50
+# SAVE, and the settings across a restart
+tap SAVE
+wait 30
+expect dirty 0
+expect store_writes 1
+reboot
+wait 600
+expect octave 1
+expect preset 5
+expect unison 3
+expect echo 0
+# MASTER turned while a note plays: no click
+midi 90 45 64
+wait 200
+wav master.wav
+master 4096
+wait 20
+master 300
+wait 20
+master 4096
+wait 50
+wavstop
+midi 80 45 00
+wait 50
+# PLAY: silence, everything off
+midi 90 45 64
+wait 100
+tap PLAY
+wait 50
+expect note -1
+# the screen reader hears the whole screen
+listen
+wait 100
+said BODHI. MONASTARY. ENVELOPE. ATTACK 11. DECAY 0. SUSTAIN 100. RELEASE 4
