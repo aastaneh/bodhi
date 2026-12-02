@@ -8,7 +8,7 @@ Behind him, other monks hold a **drone** on the scale's root, and **scale lock**
 pentatonics, Japan's *in* and *yo*, ragas and maqam Hijaz. A monastery's **ritual percussion** keeps time, sparsely:
 the big *nga* drum, the *silnyen* cymbals and the *drilbu* bell. Play the chant over the drone and the ritual.
 
-![BODHI singing: the name and preset at the top, the note on the right, the monk with his mouth open, and the VOICE page's four knobs](img/screen-playing.png "BODHI singing")
+![BODHI singing: the name and preset at the top, the note on the right, the monk with his mouth open between two drone monks, and the VOICE page's four knobs](img/screen-playing.png "BODHI singing")
 
 ---
 
@@ -50,6 +50,7 @@ with their updater.
 | HOME, EDIT, ENV, FX, GLO, LFO, ARP, REC | The page that K1 to K4 set (below) |
 | SAVE | Store the settings. SAVE is lit while they have changed |
 | PLAY | The ceremony, the drone and the ritual together: press to stop it (the drone fades out, the ritual closes with a cadence) or start it again. PLAY is lit while it plays. Hold PLAY for silence: every note off, the echo emptied |
+| SEL + PLAY | HOLD: hold SEL and press PLAY. The note stays after you let go of its key, and the next key takes over. SEL is lit while HOLD is on; SEL + PLAY again lets the note go. Holding PLAY for silence also ends a held note |
 | MASTER | The volume |
 
 ### The pages

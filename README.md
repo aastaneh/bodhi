@@ -5,14 +5,15 @@ Custom firmware for the **M-VAVE FM-1** that turns it into a chanting monk. The 
 Delay Lama. The firmware is built on [fm1-base](https://github.com/charlesvestal/fm1-base) and
 [felucca-bsp](https://github.com/hugelton/felucca-bsp).
 
-![bodhi singing](app/docs/img/screen-playing.png)
+![bodhi singing over the drone, with MONASTARY's ritual page](app/docs/img/demo-poster.png)
 
 **Status: early development.** It runs on the FM-1 and passes its tests in the simulator.
 
 **Install it from [The Firmware Hub](https://thefirmwarehub.com/#fw-bodhifm1)** in Chrome or Edge: connect the FM-1,
 then press Install on bodhi's card.
 
-- One voice, last note wins, with glide. Key velocity and **key pressure**: pressure opens the vowel.
+- One voice, last note wins, with glide, and HOLD (SEL + PLAY). Key velocity and **key pressure**: pressure opens the
+  vowel.
 - **A drone** of monks behind him on the scale's root (alone, or with its fifth, fourth or octave), and **scale lock**:
   pentatonics, Japan's *in* and *yo*, ragas Bhairav, Malkauns, Yaman and Bhairavi, maqam Hijaz.
 - **Ritual percussion**, synthesized: the *nga* drum, the *silnyen* cymbals and the *drilbu* bell, playing a

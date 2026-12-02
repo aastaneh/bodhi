@@ -117,3 +117,28 @@ expect root 2
 expect drone 3
 expect drone_voices 2
 expect drone_note 38
+# HOLD (SEL + PLAY): the note stays after its key, the next key takes over, HOLD off lets it go
+turn K1 -20
+wait 30
+press SEL
+tap PLAY
+release SEL
+wait 50
+expect hold 1
+expect ritual 1
+key 7 down 90
+wait 200
+key 7 up
+wait 300
+expect note 60
+key 9 down 90
+wait 200
+key 9 up
+wait 300
+expect note 62
+press SEL
+tap PLAY
+release SEL
+wait 50
+expect hold 0
+expect note -1

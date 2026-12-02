@@ -477,6 +477,8 @@ static struct {
     int32_t last_key;                    /* the key pressed last: its pressure moves the vowel */
     uint8_t sel;                         /* the knob (0..3) turned last: lit */
     uint32_t play_at;                    /* when PLAY went down (0: not held, or its hold already acted) */
+    uint8_t hold;                        /* HOLD (SEL + PLAY): the lead's note stays after its key */
+    int32_t latched;                     /* with HOLD, the note that stays (-1: none) */
     uint32_t sel_at;
     uint8_t redraw;
 } ui;
@@ -633,6 +635,21 @@ static void page_show(uint32_t pg)
     app_say("PAGE", PAGE[pg].name);
 }
 
+static void lead_off(int32_t note)      /* the lead's note off: the engine and MIDI out */
+{
+    q_push(EV_OFF(note));
+    plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)note << 16, TO_USB);
+}
+
+static int key_sings(uint32_t keys, int32_t note)   /* a key held sings this note */
+{
+    uint32_t j;
+    for (j = 0; j < NKEYS; j++)
+        if ((keys & 1u << j) && ui.key_note[j] == note)
+            return 1;
+    return 0;
+}
+
 static void input(void)
 {
     on_speaker = (uint8_t)(plat_headphones() == 0);   /* (-1, not read yet: as with headphones) */
@@ -650,6 +667,11 @@ static void input(void)
             ui.key_note[k] = note;
             ui.last_key = (int32_t)k;
             press_now = 0;
+            if (ui.hold) {                   /* HOLD: the new key takes over from the note that stayed */
+                if (ui.latched >= 0 && ui.latched != note && !key_sings(keys & ~bit, ui.latched))
+                    lead_off(ui.latched);
+                ui.latched = note;
+            }
             q_push(EV_ON(note, v));
             plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | v << 24, TO_USB);
         } else if (!(keys & bit) && (ui.keys & bit)) {
@@ -659,8 +681,9 @@ static void input(void)
                     same = 1;
             if (same)
                 continue;
-            q_push(EV_OFF(ui.key_note[k]));
-            plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB);
+            if (ui.hold && ui.key_note[k] == ui.latched)   /* HOLD: it stays */
+                continue;
+            lead_off(ui.key_note[k]);
         } else if ((keys & bit) && (int32_t)k == ui.last_key && touch_pressure(k) != press_now) {
             press_now = (uint8_t)touch_pressure(k);   /* the playing key's pressure: the vowel opens */
             plat_midi_send(0x0Au | 0xA0u << 8 | (uint32_t)ui.key_note[k] << 16 | (uint32_t)press_now << 24, TO_USB);
@@ -688,6 +711,12 @@ static void input(void)
             } else {
                 app_say("SAVE", "FAILED");
             }
+        } else if (k == B_PLAY && (btn & 1u << B_SEL)) {   /* SEL + PLAY: HOLD on or off */
+            ui.hold = (uint8_t)!ui.hold;
+            if (!ui.hold && ui.latched >= 0 && !key_sings(keys, ui.latched))
+                lead_off(ui.latched);
+            ui.latched = -1;
+            app_say("HOLD", ui.hold ? "ON" : "OFF");
         } else if (k == B_PLAY) {            /* the drone on or off when let go; held, silence (below) */
             ui.play_at = plat_ms();
         }
@@ -697,6 +726,7 @@ static void input(void)
             if (plat_ms() - ui.play_at >= 600u) {
                 ui.play_at = 0;
                 q_push(EV_ALL_OFF);
+                ui.latched = -1;
                 app_say("SILENCE", "");
             }
         } else {
@@ -730,7 +760,7 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     plat_glow(1);                            /* the unlit buttons glow, readable in the dark */
-    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u) | (drone_run && (set.p[P_DRONE] || set.p[P_PATTERN]) ? 1u << B_PLAY : 0u) |
+    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u) | (ui.hold ? 1u << B_SEL : 0u) | (drone_run && (set.p[P_DRONE] || set.p[P_PATTERN]) ? 1u << B_PLAY : 0u) |
                   1u << PAGE[set.page].button, keys);
 }
 
@@ -785,6 +815,7 @@ static void draw(void)
 
 void app_ui_init(void)
 {
+    ui.latched = -1;
     touch_on(1);                             /* velocity and pressure: the keys' readings on */
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.redraw = 1;
@@ -837,6 +868,8 @@ int app_expect(const char *what, int *got)
     uint32_t i;
     if (!strcmp(what, "octave"))
         *got = set.octave;
+    else if (!strcmp(what, "hold"))         /* HOLD (SEL + PLAY) */
+        *got = ui.hold;
     else if (!strcmp(what, "note"))
         *got = ui_note;
     else if (!strcmp(what, "dirty"))
