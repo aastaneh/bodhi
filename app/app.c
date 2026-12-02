@@ -8,6 +8,8 @@
  *   SELECT          the vowel, at any time (the original's XY pad, up and down)
  *   PRESET          the factory monks
  *   HOME EDIT ENV FX GLO   the page K1..K4 set (VOICE, BREATH, ENVELOPE, ECHO, CHOIR)
+ *   LFO, ARP        the SCALE and DRONE pages: scale lock (the keys snap down to the scale) and the drone
+ *   PLAY            the drone: start it (it swells in) or stop it (it fades out); held, silence: the notes and the echo
  *   SAVE            store the settings (lit while they have changed)
  *   MIDI in         notes, pitch bend -> vowel (Delay Lama's), channel and key pressure, CC 1 5 7 12 13
  *
@@ -21,13 +23,40 @@
 /* --------------------------------------------------------------- parameters --- */
 enum {
     P_VOWEL, P_HEAD, P_GLIDE, P_VIB, P_VIBRATE, P_BREATH, P_PRESS, P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE, P_ECHO,
-    P_TIME, P_LEVEL, P_UNISON, P_DETUNE, P_SPREAD, NP
+    P_TIME, P_LEVEL, P_UNISON, P_DETUNE, P_SPREAD,
+    P_SCALE, P_ROOT, P_DRONE, P_DVOWEL, P_DOCT, P_DLEVEL, NP
 };
+#define NP1 (P_SPREAD + 1)                /* the parameters of bodhi 0.1's settings */
 typedef struct {
     const char *name;
     uint8_t max;                         /* values 0..max (UNISON 1..4: min below) */
     uint8_t min;
+    const char *const *names;            /* a name for each value (SCALE, ROOT, DRONE, D.OCTAVE), else 0..100 */
 } pdesc_t;
+
+/* the scales: which of the 12 notes from ROOT each has (bit n: n semitones up); the keys snap down to one of them */
+#define NSCALE 10
+static const char *const SCALE_NAME[NSCALE] = {"OFF", "MAJ PENT", "MIN PENT", "IN", "YO",
+                                               "BHAIRAV", "MALKAUNS", "YAMAN", "BHAIRAVI", "HIJAZ"};
+#define SC(a, b, c, d, e, f, g) (1u << (a) | 1u << (b) | 1u << (c) | 1u << (d) | 1u << (e) | 1u << (f) | 1u << (g))
+static const uint16_t SCALE_MASK[NSCALE] = {
+    0xFFFu,                              /* OFF: every note */
+    SC(0, 2, 4, 7, 9, 0, 0),             /* major pentatonic (China's gong mode) */
+    SC(0, 3, 5, 7, 10, 0, 0),            /* minor pentatonic */
+    SC(0, 1, 5, 7, 8, 0, 0),             /* Japan's in (miyako-bushi) */
+    SC(0, 2, 5, 7, 9, 0, 0),             /* Japan's yo */
+    SC(0, 1, 4, 5, 7, 8, 11),            /* raga Bhairav, the dawn */
+    SC(0, 3, 5, 8, 10, 0, 0),            /* raga Malkauns, midnight */
+    SC(0, 2, 4, 6, 7, 9, 11),            /* raga Yaman, the evening (Lydian) */
+    SC(0, 1, 3, 5, 7, 8, 10),            /* raga Bhairavi (Phrygian) */
+    SC(0, 1, 4, 5, 7, 8, 10),            /* maqam Hijaz */
+};
+static const char *const NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+/* the drone: off, the root alone, or the root and a fifth, a fourth or the octave above */
+#define NDRONE 5
+static const char *const DRONE_NAME[NDRONE] = {"OFF", "ROOT", "+5TH", "+4TH", "+OCT"};
+static const uint8_t DRONE_UP[NDRONE] = {0, 0, 7, 5, 12};
+static const char *const DOCT_NAME[3] = {"LOW", "MID", "HIGH"};   /* the drone's root from C2, C3 or C4 */
 static const pdesc_t PD[NP] = {
     [P_VOWEL] = {"VOWEL", 127, 0},   [P_HEAD] = {"HEAD", 127, 0},       [P_GLIDE] = {"GLIDE", 127, 0},
     [P_VIB] = {"VIBRATO", 127, 0},   [P_VIBRATE] = {"VIB RATE", 127, 0}, [P_BREATH] = {"BREATH", 127, 0},
@@ -35,10 +64,13 @@ static const pdesc_t PD[NP] = {
     [P_SUSTAIN] = {"SUSTAIN", 127, 0}, [P_RELEASE] = {"RELEASE", 127, 0}, [P_ECHO] = {"ECHO", 127, 0},
     [P_TIME] = {"ECHO TIME", 127, 0}, [P_LEVEL] = {"LEVEL", 127, 0},    [P_UNISON] = {"MONKS", MONK_MAX_UNISON, 1},
     [P_DETUNE] = {"DETUNE", 127, 0}, [P_SPREAD] = {"SPREAD", 127, 0},
+    [P_SCALE] = {"SCALE", NSCALE - 1, 0, SCALE_NAME}, [P_ROOT] = {"ROOT", 11, 0, NOTE_NAME},
+    [P_DRONE] = {"DRONE", NDRONE - 1, 0, DRONE_NAME}, [P_DVOWEL] = {"D.VOWEL", 127, 0},
+    [P_DOCT] = {"D.OCTAVE", 2, 0, DOCT_NAME},           [P_DLEVEL] = {"D.LEVEL", 127, 0},
 };
 
 /* the pages: the button that shows each, and its four knobs */
-enum { PG_HOME, PG_EDIT, PG_ENV, PG_FX, PG_GLO, NPG };
+enum { PG_HOME, PG_EDIT, PG_ENV, PG_FX, PG_GLO, PG_SCALE, PG_DRONE, NPG };
 static const struct {
     const char *name;
     uint8_t button;
@@ -49,24 +81,37 @@ static const struct {
     [PG_ENV] = {"ENVELOPE", B_ENV, {P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE}},
     [PG_FX] = {"ECHO", B_FX, {P_ECHO, P_TIME, P_LEVEL, P_HEAD}},
     [PG_GLO] = {"CHOIR", B_GLO, {P_UNISON, P_DETUNE, P_SPREAD, P_GLIDE}},
+    [PG_SCALE] = {"SCALE", B_LFO, {P_SCALE, P_ROOT, P_DRONE, P_DLEVEL}},
+    [PG_DRONE] = {"DRONE", B_ARP, {P_DRONE, P_DVOWEL, P_DOCT, P_DLEVEL}},
 };
 
-/* MonkSynth's factory presets (its presets folder's .vstpreset files, their parameters at 0..127; MONKS as a count) */
+/* MonkSynth's factory presets (its presets folder's .vstpreset files, their parameters at 0..127; MONKS as a count),
+ * each with bodhi's scale and drone */
 #define NPRESET 6
 static const struct {
     const char *name;
     uint8_t p[NP];
 } PRESET[NPRESET] = {
-    /*            VOW HEAD GLI VIB VRT BRE PRS ATK DEC SUS REL ECH TIM LVL MNK DET SPR */
-    {"RABTEN", {64, 64, 64, 0, 64, 64, 48, 0, 0, 127, 0, 102, 64, 127, 1, 0, 0}},
-    {"DORJE", {64, 0, 51, 0, 64, 64, 48, 0, 0, 127, 0, 38, 64, 127, 1, 0, 0}},
-    {"JAMYANG", {64, 95, 64, 0, 64, 64, 48, 0, 0, 127, 0, 0, 64, 127, 1, 0, 0}},
-    {"NGAWANG", {64, 32, 102, 0, 64, 64, 48, 0, 0, 127, 0, 76, 64, 127, 1, 0, 0}},
-    {"TINLEY", {64, 127, 127, 0, 64, 64, 48, 0, 0, 127, 0, 114, 64, 127, 1, 0, 0}},
-    {"MONASTARY", {57, 0, 51, 12, 64, 4, 48, 14, 0, 127, 5, 38, 43, 127, 3, 59, 23}},
+    /*            VOW HEAD GLI VIB VRT BRE PRS ATK DEC SUS REL ECH TIM LVL MNK DET SPR  SCL ROOT DRN DVW DOC DLV */
+    {"RABTEN", {64, 64, 64, 0, 64, 64, 48, 0, 0, 127, 0, 102, 64, 127, 1, 0, 0, 6, 0, 2, 25, 0, 80}},
+    {"DORJE", {64, 0, 51, 0, 64, 64, 48, 0, 0, 127, 0, 38, 64, 127, 1, 0, 0, 2, 0, 1, 10, 0, 90}},
+    {"JAMYANG", {64, 95, 64, 0, 64, 64, 48, 0, 0, 127, 0, 0, 64, 127, 1, 0, 0, 4, 2, 2, 40, 1, 70}},
+    {"NGAWANG", {64, 32, 102, 0, 64, 64, 48, 0, 0, 127, 0, 76, 64, 127, 1, 0, 0, 3, 4, 3, 20, 0, 75}},
+    {"TINLEY", {64, 127, 127, 0, 64, 64, 48, 0, 0, 127, 0, 114, 64, 127, 1, 0, 0, 7, 0, 2, 64, 1, 70}},
+    {"MONASTARY", {57, 0, 51, 12, 64, 4, 48, 14, 0, 127, 5, 38, 43, 127, 3, 59, 23, 5, 0, 2, 32, 1, 80}},
 };
 
-#define SET_MAGIC 0x42444831u            /* "BDH1": the settings record; another magic loads defaults */
+#define SET_MAGIC 0x42444832u            /* "BDH2": the settings record; BDH1 (0.1's) is carried over, any other
+                                          * loads the defaults */
+#define SET_MAGIC1 0x42444831u
+typedef struct {                         /* bodhi 0.1's settings */
+    uint32_t magic;
+    uint8_t p[NP1];
+    int8_t octave;
+    uint8_t preset;
+    uint8_t page;
+    uint8_t rsv[1];
+} settings1_t;
 typedef struct {
     uint32_t magic;
     uint8_t p[NP];
@@ -88,6 +133,11 @@ static uint8_t press_applied = 0xFF;
 static volatile int32_t ui_note = -1;     /* the note the monk sings (shown), -1 none */
 static volatile float ui_level;           /* the last block's peak, 0..1 (the mouth) */
 static volatile float ui_vowel = 0.5f;    /* the vowel the engine glides to */
+static volatile float ui_lead;            /* the played voice's envelope, 0..1 (the mouth sings with it alone) */
+static volatile float ui_drone;           /* the drone's envelope, 0..1: its aura and monks come and go with it */
+static uint8_t midi_note_map[128];        /* each MIDI note's note as scale lock made it (its note off plays the same) */
+static volatile uint8_t drone_run = 1;    /* PLAY: the drone sings (when DRONE is not OFF) */
+static volatile uint8_t drone_req;        /* PLAY was pressed: the render starts or stops the drone */
 
 /* notes from the main loop to the render: a single-producer, single-consumer queue */
 #define NQ 32u
@@ -107,6 +157,28 @@ static void q_push(uint32_t ev)          /* main loop */
 
 static float unit(uint32_t p) { return (float)applied[p] / 127.0f; }
 
+/* scale lock: the note snapped down to the nearest note of the scale (prm: the UI's, or the render's own copy) */
+static int32_t scale_note(int32_t note, uint32_t scale, uint32_t root)
+{
+    uint32_t mask = SCALE_MASK[scale < NSCALE ? scale : 0u], d = (uint32_t)(note + 120 - (int32_t)root) % 12u;
+    while (note > 0 && !(mask >> d & 1u)) {
+        note--;
+        d = (d + 11u) % 12u;
+    }
+    return note;
+}
+
+/* the drone: its voices at ROOT in D.OCTAVE's octave, and the interval above (render) */
+static void drone_apply(void)
+{
+    float hz[2];
+    uint32_t m = applied[P_DRONE] < NDRONE ? applied[P_DRONE] : 0u;
+    int32_t root = 36 + 12 * (int32_t)applied[P_DOCT] + (int32_t)applied[P_ROOT];
+    hz[0] = monk_midi_note_to_freq((uint8_t)root);
+    hz[1] = monk_midi_note_to_freq((uint8_t)(root + DRONE_UP[m]));
+    monk_synth_set_drone(&eng, !drone_run || m == 0u ? 0 : m == 1u ? 1 : 2, hz);
+}
+
 /* the vowel: the knob plus what the key's pressure adds, PRESSURE deep */
 static float vowel_now(void)
 {
@@ -118,7 +190,7 @@ static float vowel_now(void)
 static void apply_params(void)
 {
     uint32_t i;
-    int vowel = 0;
+    int vowel = 0, drone = 0;
     for (i = 0; i < NP; i++) {
         uint8_t v = prm[i];
         if (applied_ok && v == applied[i])
@@ -142,6 +214,11 @@ static void apply_params(void)
         case P_UNISON: monk_synth_set_unison(&eng, v); break;
         case P_DETUNE: monk_synth_set_unison_detune(&eng, unit(i) * 50.0f); break;   /* cents */
         case P_SPREAD: monk_synth_set_unison_voice_spread(&eng, unit(i) * 0.5f); break;
+        case P_ROOT:
+        case P_DRONE:
+        case P_DOCT: drone = 1; break;
+        case P_DVOWEL: monk_synth_set_drone_vowel(&eng, unit(i)); break;
+        case P_DLEVEL: monk_synth_set_drone_level(&eng, unit(i)); break;
         default: break;
         }
     }
@@ -149,6 +226,12 @@ static void apply_params(void)
         press_applied = press_now;
         vowel = 1;
     }
+    if (drone_req) {
+        drone_req = 0;
+        drone = 1;
+    }
+    if (drone)
+        drone_apply();
     if (vowel || !applied_ok) {
         float v = vowel_now();
         monk_synth_set_vowel(&eng, v);
@@ -169,13 +252,15 @@ static void midi_in(void)                /* audio interrupt: the packets that ca
             continue;
         midi_count++;
         switch (st & 0xF0u) {
-        case 0x90u:                      /* a note on at 0 is a note off */
-            if (d2)
-                monk_synth_note_on(&eng, (uint8_t)d1, (float)d2 / 127.0f);
-            else
-                monk_synth_note_off(&eng, (uint8_t)d1);
+        case 0x90u:                      /* a note on at 0 is a note off; scale lock as for the keys */
+            if (d2) {
+                midi_note_map[d1] = (uint8_t)scale_note((int32_t)d1, prm[P_SCALE], prm[P_ROOT]);
+                monk_synth_note_on(&eng, midi_note_map[d1], (float)d2 / 127.0f);
+            } else {
+                monk_synth_note_off(&eng, midi_note_map[d1]);
+            }
             break;
-        case 0x80u: monk_synth_note_off(&eng, (uint8_t)d1); break;
+        case 0x80u: monk_synth_note_off(&eng, midi_note_map[d1]); break;
         case 0xE0u:                      /* the wheel moves the vowel, as Delay Lama's did */
             ui_param_set(P_VOWEL, (int32_t)((d1 | d2 << 7) * 127u / 16383u));
             break;
@@ -192,8 +277,8 @@ static void midi_in(void)                /* audio interrupt: the packets that ca
                 ui_param_set(P_ECHO, (int32_t)d2);
             else if (d1 == 13u)
                 ui_param_set(P_HEAD, (int32_t)d2);
-            else if (d1 == 123u)             /* all notes off */
-                monk_synth_reset(&eng), applied_ok = 0;
+            else if (d1 == 123u)             /* all notes off (and the echo, as PLAY held; not the drone) */
+                monk_synth_silence(&eng);
             break;
         default: break;
         }
@@ -212,8 +297,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     while (q_r != q_w) {                 /* the keys' notes */
         uint32_t ev = q_ev[q_r % NQ];
         q_r = q_r + 1u;
-        if (ev == EV_ALL_OFF)
-            monk_synth_reset(&eng), applied_ok = 0;
+        if (ev == EV_ALL_OFF)            /* PLAY held: the notes and the echo, not the drone */
+            monk_synth_silence(&eng);
         else if (ev & 0x100u)
             monk_synth_note_on(&eng, (uint8_t)(ev & 0x7Fu), (float)((ev >> 16) & 0x7Fu) / 127.0f);
         else
@@ -232,6 +317,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         lr[2 * i + 1] = (int32_t)(r * gain_now);
     }
     ui_level = peak;
+    ui_lead = eng.voices[0].env_level;
+    ui_drone = monk_synth_drone_active(&eng) ? eng.drone[0].env_level : 0.0f;
     ui_note = monk_synth_is_active(&eng) && eng.held_count ? (int32_t)eng.held[eng.held_count - 1u].note : -1;
 }
 
@@ -279,7 +366,21 @@ static void params_to_engine(void)
 
 static void settings_load(void)          /* the saved settings, or the defaults when there are none or they are wrong */
 {
-    if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || !settings_ok())
+    static settings1_t s1;
+    int n = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
+    if (n == (int)sizeof s1 && set.magic == SET_MAGIC1) {   /* bodhi 0.1's: its knobs, and the preset's scale and drone */
+        uint32_t i;
+        memcpy(&s1, &set, sizeof s1);
+        preset_load(s1.preset < NPRESET ? s1.preset : 0u);
+        for (i = 0; i < NP1; i++)
+            set.p[i] = s1.p[i];
+        set.magic = SET_MAGIC;
+        set.octave = s1.octave;
+        set.page = s1.page;
+    } else if (n != (int)sizeof set) {
+        set.magic = 0;
+    }
+    if (!settings_ok())
         settings_defaults();
     params_to_engine();
 }
@@ -290,6 +391,8 @@ void app_init(void)
     applied_ok = 0;                      /* every parameter to the new engine at the first block */
     press_applied = 0xFF;
     q_r = q_w;
+    drone_run = 1;                       /* the drone sings from the start (when DRONE is not OFF) */
+    drone_req = 0;
     settings_load();
 }
 
@@ -301,6 +404,7 @@ static struct {
     int32_t key_note[NKEYS];             /* each held key's note (the octave it was pressed in) */
     int32_t last_key;                    /* the key pressed last: its pressure moves the vowel */
     uint8_t sel;                         /* the knob (0..3) turned last: lit */
+    uint32_t play_at;                    /* when PLAY went down (0: not held, or its hold already acted) */
     uint32_t sel_at;
     uint8_t redraw;
 } ui;
@@ -359,9 +463,12 @@ static void octave_text(char *t)
     t[2] = 0;
 }
 
-static void value_text(uint32_t p, char *t)  /* a parameter's value as shown: 0..100, MONKS as a count */
+static void value_text(uint32_t p, char *t)  /* a parameter's value as shown: 0..100, MONKS as a count, or a name */
 {
-    if (p == P_UNISON)
+    if (PD[p].names) {
+        t[0] = 0;
+        text_cat(t, PD[p].names[set.p[p] <= PD[p].max ? set.p[p] : 0u]);
+    } else if (p == P_UNISON)
         int_text(set.p[p], t);
     else
         int_text((set.p[p] * 100 + 63) / 127, t);
@@ -370,7 +477,7 @@ static void value_text(uint32_t p, char *t)  /* a parameter's value as shown: 0.
 /* a screen reader that has just started listening (or asks) hears the whole screen */
 static void speak(void)
 {
-    char t[128], v[12];
+    char t[160], v[12];
     uint32_t i;
     if (ann_on() && ann_where()) {
         t[0] = 0;
@@ -461,7 +568,7 @@ static void input(void)
     for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
         uint32_t bit = 1u << k, v;
         if ((keys & bit) && !(ui.keys & bit)) {
-            int32_t note = clamp(53 + (int32_t)k + 12 * set.octave, 0, 127);
+            int32_t note = scale_note(clamp(53 + (int32_t)k + 12 * set.octave, 0, 127), set.p[P_SCALE], set.p[P_ROOT]);
             v = touch_vel(k);
             if (v < 1u)
                 v = 1u;
@@ -471,6 +578,12 @@ static void input(void)
             q_push(EV_ON(note, v));
             plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | v << 24, TO_USB);
         } else if (!(keys & bit) && (ui.keys & bit)) {
+            uint32_t j, same = 0;            /* scale lock: another key held may sing the same note: it goes on */
+            for (j = 0; j < NKEYS; j++)
+                if (j != k && (keys & 1u << j) && ui.key_note[j] == ui.key_note[k])
+                    same = 1;
+            if (same)
+                continue;
             q_push(EV_OFF(ui.key_note[k]));
             plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.key_note[k] << 16, TO_USB);
         } else if ((keys & bit) && (int32_t)k == ui.last_key && touch_pressure(k) != press_now) {
@@ -500,9 +613,26 @@ static void input(void)
             } else {
                 app_say("SAVE", "FAILED");
             }
-        } else if (k == B_PLAY) {            /* silence: every note off, the echo emptied */
-            q_push(EV_ALL_OFF);
-            app_say("SILENCE", "");
+        } else if (k == B_PLAY) {            /* the drone on or off when let go; held, silence (below) */
+            ui.play_at = plat_ms();
+        }
+    }
+    if (ui.play_at) {                        /* PLAY: a tap starts or stops the drone; held 0.6 s, silence */
+        if (btn & 1u << B_PLAY) {
+            if (plat_ms() - ui.play_at >= 600u) {
+                ui.play_at = 0;
+                q_push(EV_ALL_OFF);
+                app_say("SILENCE", "");
+            }
+        } else {
+            ui.play_at = 0;
+            if (set.p[P_DRONE] == 0u) {
+                app_say("DRONE", "IS OFF (ARP)");
+            } else {
+                drone_run = (uint8_t)!drone_run;
+                drone_req = 1;
+                app_say("DRONE", drone_run ? "ON" : "OFF");
+            }
         }
     }
     for (k = 0; k < NE; k++) {
@@ -525,7 +655,8 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     plat_glow(1);                            /* the unlit buttons glow, readable in the dark */
-    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u) | 1u << PAGE[set.page].button, keys);
+    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u) | (drone_run && set.p[P_DRONE] ? 1u << B_PLAY : 0u) |
+                  1u << PAGE[set.page].button, keys);
 }
 
 void app_input_only(void) { input(); }
@@ -566,7 +697,10 @@ static void draw(void)
         int lit = ui.sel == i && ui.sel_at && now - ui.sel_at < 600u;
         cv_text(x, 22, &FONT_XS, PD[p].name, lit ? C_WHITE : C_GRAY);
         value_text(p, t);
-        cv_text(x, 38, &FONT_B, t, lit ? C_WHITE : C_HI);
+        if (text_w(&FONT_B, t) <= w)         /* a long name (a scale's) in the small letters */
+            cv_text(x, 38, &FONT_B, t, lit ? C_WHITE : C_HI);
+        else
+            cv_text(x, 42, &FONT_XS, t, lit ? C_WHITE : C_HI);
         fill = (int32_t)(set.p[p] - PD[p].min) * w / (int32_t)(PD[p].max - PD[p].min);
         cv_rect(x, 60, w, 4, C_LINE);
         cv_rect(x, 60, fill, 4, lit ? C_WHITE : C_HI);
@@ -644,6 +778,10 @@ int app_expect(const char *what, int *got)
         *got = (int)(ui_level * 1000.0f);
     else if (!strcmp(what, "engine_vowel")) /* the vowel the engine glides to (knob + pressure), in thousandths */
         *got = (int)(ui_vowel * 1000.0f);
+    else if (!strcmp(what, "drone_voices")) /* the drone's voices singing, as the render applied it */
+        *got = eng.drone_count;
+    else if (!strcmp(what, "drone_note"))   /* the drone's root, a MIDI note (rounded) */
+        *got = (int)(eng.drone[0].target_pitch + 0.5f);
     else {
         for (i = 0; i < NP; i++) {           /* a parameter by its name, lower case, spaces as _ (e.g. vib_rate) */
             const char *a = PD[i].name, *b = what;

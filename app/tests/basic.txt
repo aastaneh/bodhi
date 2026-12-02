@@ -64,7 +64,8 @@ expect monks 3
 expect unison 3
 midi 90 39 64
 wait 300
-expect note 57
+expect note 56
+# (MONASTARY's scale is raga Bhairav on C: no A, so MIDI's A3 (57) snaps down to A flat)
 expect level >50
 midi 80 39 00
 wait 50
@@ -108,10 +109,12 @@ wait 50
 wavstop
 midi 80 45 00
 wait 50
-# PLAY: silence, everything off
+# PLAY held: silence, every note off
 midi 90 45 64
 wait 100
-tap PLAY
+press PLAY
+wait 700
+release PLAY
 wait 50
 expect note -1
 # the screen reader hears the whole screen

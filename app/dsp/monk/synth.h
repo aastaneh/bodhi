@@ -52,6 +52,13 @@ void monk_synth_set_delay_rate(MonkSynthEngine *s, float value);
 void monk_synth_set_volume(MonkSynthEngine *s, float value);
 void monk_synth_set_level(MonkSynthEngine *s, float value);
 
+/* bodhi: the drone (synth_internal.h MONK_DRONE_VOICES): count voices at hz[0..count-1], 0 = fade out */
+void monk_synth_set_drone(MonkSynthEngine *s, int count, const float *hz);
+void monk_synth_set_drone_vowel(MonkSynthEngine *s, float value);
+void monk_synth_set_drone_level(MonkSynthEngine *s, float value);
+int32_t monk_synth_drone_active(const MonkSynthEngine *s);
+void monk_synth_silence(MonkSynthEngine *s);   /* the played voices and the echo now, not the drone */
+
 /* MIDI routing */
 void monk_synth_midi_cc(MonkSynthEngine *s, uint8_t cc, float value);
 

@@ -1,0 +1,119 @@
+# bodhi 0.2: scale lock and the drone, in the host simulator
+#   app/build/host/bodhi_host app/tests/scale.txt app/build/host
+wait 600
+# RABTEN: raga Malkauns on C (C Eb F Ab Bb), the drone on C2 and its fifth
+expect preset 0
+expect scale 6
+expect root 0
+expect drone 2
+expect drone_voices 2
+expect drone_note 36
+# the drone sings with no key held; the monk's mouth stays shut
+wait 2500
+expect note -1
+expect level >20
+shot drone.png
+# PLAY: a tap stops the drone (it fades), another starts it again
+tap PLAY
+wait 50
+expect drone_voices 0
+wait 4000
+expect level <5
+tap PLAY
+wait 50
+expect drone_voices 2
+wait 2500
+expect level >20
+# PLAY held: silence for the notes; the drone goes on
+key 7 down 90
+wait 150
+press PLAY
+wait 700
+release PLAY
+wait 50
+expect note -1
+expect drone_voices 2
+key 7 up
+wait 50
+# the keys snap down to the scale: C4 sings C4, C#4 and D4 sing C4, Eb4 sings Eb4
+key 7 down 90
+wait 150
+expect note 60
+key 7 up
+wait 50
+key 8 down 90
+wait 150
+expect note 60
+key 8 up
+wait 50
+key 9 down 90
+wait 150
+expect note 60
+key 9 up
+wait 50
+key 10 down 90
+wait 150
+expect note 63
+key 10 up
+wait 50
+# two keys on the same note: letting one go, the other still sings it
+key 7 down 90
+wait 100
+key 8 down 90
+wait 100
+key 8 up
+wait 100
+expect note 60
+key 7 up
+wait 100
+expect note -1
+# the SCALE page (LFO): scale off, every key its own note
+tap LFO
+wait 30
+expect page 5
+shot scale.png
+turn K1 -9
+wait 30
+expect scale 0
+key 8 down 90
+wait 150
+expect note 61
+key 8 up
+wait 50
+# ROOT moves the drone: D
+turn K2 2
+wait 100
+expect root 2
+expect drone_note 38
+# Malkauns on D (D F G Bb C): MIDI's E4 sings D4, and its note off lets it go
+turn K1 6
+wait 30
+expect scale 6
+midi 90 40 64
+wait 150
+expect note 62
+midi 80 40 00
+wait 100
+expect note -1
+# the DRONE page (ARP): the drone off
+tap ARP
+wait 30
+expect page 6
+shot drone-page.png
+turn K1 -4
+wait 50
+expect drone 0
+expect drone_voices 0
+# saved and back after a restart
+turn K1 3
+wait 30
+expect drone 3
+tap SAVE
+wait 30
+reboot
+wait 600
+expect scale 6
+expect root 2
+expect drone 3
+expect drone_voices 2
+expect drone_note 38

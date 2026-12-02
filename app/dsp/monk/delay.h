@@ -3,11 +3,11 @@
 
 #include <stdint.h>
 
-/* FM-1 port: the lines hold the longest tap at 44.1 kHz (17570 * 2.0 = 35140
- * samples, ~0.8 s) as 16-bit samples, MONK_DELAY_SCALE to full scale (the
- * engine's sum peaks near 6 with 4 unison voices), instead of 96000 floats
- * each (750 KB). At 48 kHz the longest taps are held at the line's end. */
-#define MONK_DELAY_LINE_SIZE 36864
+/* FM-1 port: the lines hold 32768 16-bit samples, MONK_DELAY_SCALE to full scale (the engine's sum peaks near 6 with
+ * 4 unison voices), instead of 96000 floats each (750 KB). The longest tap at 44.1 kHz (17570 * 2.0 = 35140
+ * samples, ~0.8 s) is held at the line's end, ~0.74 s: the top ~7% of the rate knob (bodhi: 2 x 8 KB less than 0.1's
+ * 36864, for the drone). At 48 kHz the longest taps are held there too. */
+#define MONK_DELAY_LINE_SIZE 32768
 #define MONK_DELAY_SCALE 16.0f
 
 typedef struct {

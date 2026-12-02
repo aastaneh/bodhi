@@ -6,7 +6,8 @@
  *   the sky        a starfield flying out of the monk's head: ECHO sets how many stars, the voice how fast; a "glow"
  *                  follows the sound and fades slower the more ECHO there is, so the stars race on while echoes ring
  *   the aura       hue-cycling plasma rings around the head, from MONKS 2 up, brighter as the monks sing louder
- *   the choir      MONKS - 1 smaller monks behind the first, singing along; SPREAD sizes their heads apart
+ *   the choir      MONKS - 1 smaller monks behind the first, singing along; SPREAD sizes their heads apart. With the
+ *                  drone on, its monks are there too, humming, and the aura breathes slowly with them
  *   the monk       each factory preset its own: robe, sash, eyes, and extras (sunglasses, a hat, a third eye ...)
  *
  * Everything here runs in the main loop, never in the audio interrupt. */
@@ -286,8 +287,14 @@ static void draw_scene(void)
 {
     uint32_t t = plat_ms(), p = set.preset < NPRESET ? set.preset : 0u, monks = set.p[P_UNISON], i, extra;
     float level = ui_level, vow = ui_vowel, echo = (float)set.p[P_ECHO] / 127.0f;
-    float spread = (float)set.p[P_SPREAD] / 127.0f, trip;
-    int32_t open = (int32_t)(fm_sqrtf(level > 1.0f ? 1.0f : level) * 22.0f), mw = 22 - (int32_t)(vow * 12.0f);
+    float spread = (float)set.p[P_SPREAD] / 127.0f, trip, lead = ui_lead > 1.0f ? 1.0f : ui_lead;
+    /* the drone's look follows its sound: its envelope swells in over ~2 s and fades out over ~3 s */
+    float dv = ui_drone > 1.0f ? 1.0f : ui_drone;
+    uint32_t drone = dv < 0.02f ? 0u : eng.drone_count == 1 || (eng.drone_count == 0 && set.p[P_DRONE] == 1u) ? 1u : 2u,
+             hum = 0u;
+    float dl = (float)set.p[P_DLEVEL] / 127.0f * dv;
+    /* the mouth sings with the played voice alone (the drone's monks hum behind him) */
+    int32_t open = (int32_t)(fm_sqrtf(level > 1.0f ? 1.0f : level) * 22.0f * lead), mw = 22 - (int32_t)(vow * 12.0f);
     if (!sc.ready)
         scene_init();
     /* the glow: the sound, held longer the more it echoes */
@@ -298,18 +305,31 @@ static void draw_scene(void)
         sc.glow = l > sc.glow * decay ? l : sc.glow * decay;
     }
     trip = monks > 1u ? (float)(monks - 1u) / 3.0f * (0.35f + 0.65f * sc.glow) : 0.0f;
+    if (drone) {                         /* the drone: a slow breath under the aura, about 8 s a breath */
+        float b = (float)SIN8[(t / 31u) & 255u] / 127.0f;
+        trip += dl * (0.22f + 0.10f * b);
+        if (trip > 1.0f)
+            trip = 1.0f;
+        hum = (uint32_t)(dv * (2.0f + dl * 3.0f + b * 1.5f));
+    }
     cv_begin(SC_W, SC_H, C_BLACK);
     if (trip > 0.01f)
         aura((uint32_t)(trip * 230.0f), t);
     stars(10u + (uint32_t)(echo * 62.0f), 2 + (int32_t)(sc.glow * 30.0f + echo * 3.0f),
           STYLE[p].flags & ST_RAINBOW ? (t / 2u) % 1536u : 1000u);
     extra = monks > 1u ? monks - 1u : 0u;
+    if (extra < drone)                   /* the drone's monks, when the choir has fewer */
+        extra = drone;
     if (extra > 3u)
         extra = 3u;
     for (i = 0; i < extra; i++) {        /* the choir, behind him; SPREAD sizes their heads apart */
         float s = (float)CHOIR[extra - 1u][i].s100 / 100.0f * (1.0f + spread * (i & 1u ? 0.3f : -0.25f));
-        int32_t cx = CHOIR[extra - 1u][i].x;
-        monk(p, cx, HEAD_Y + (int32_t)((1.0f - s) * 64.0f), s, (int32_t)((float)open * s * 1.6f), mw, t + i * 977u);
+        int32_t cx = CHOIR[extra - 1u][i].x, o = (int32_t)((float)open * s * 1.6f), sink = 0;
+        if (i < drone && (int32_t)hum > o)   /* a drone monk hums, his mouth a little open */
+            o = (int32_t)hum;
+        if (i >= (monks > 1u ? monks - 1u : 0u))   /* the drone's own monks rise in and sink away with it */
+            sink = (int32_t)((1.0f - dv) * 70.0f);
+        monk(p, cx, HEAD_Y + (int32_t)((1.0f - s) * 64.0f) + sink, s, o, mw, t + i * 977u);
     }
     monk(p, HEAD_X, HEAD_Y, 1.0f, open, mw, t);
     cv_blit(0, SC_Y);
@@ -320,7 +340,8 @@ static void draw_scene(void)
  * the stars are fast, 15 at rest) */
 static int scene_due(void)
 {
-    uint32_t now = plat_ms(), every = sc.glow > 0.02f || set.p[P_UNISON] > 1u || STYLE[set.preset].flags & ST_RAINBOW
+    uint32_t now = plat_ms(), every = sc.glow > 0.02f || set.p[P_UNISON] > 1u || ui_drone > 0.02f ||
+                                          STYLE[set.preset].flags & ST_RAINBOW
                                           ? 33u : 66u;
     return now - sc.drawn_at >= every;
 }

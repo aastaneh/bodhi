@@ -13,6 +13,8 @@ Delay Lama. The firmware is built on [fm1-base](https://github.com/charlesvestal
 then press Install on bodhi's card.
 
 - One voice, last note wins, with glide. Key velocity and **key pressure**: pressure opens the vowel.
+- **A drone** of monks behind him on the scale's root (alone, or with its fifth, fourth or octave), and **scale lock**:
+  pentatonics, Japan's *in* and *yo*, ragas Bhairav, Malkauns, Yaman and Bhairavi, maqam Hijaz.
 - Up to 4 unison monks with detune and head spread, vibrato, breath, an ADSR envelope, and the stereo echo.
 - MonkSynth's six factory presets.
 - MIDI in over USB and TRS (pitch bend moves the vowel, as in Delay Lama), and MIDI out over USB. USB audio.

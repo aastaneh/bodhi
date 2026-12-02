@@ -20,6 +20,7 @@
 #define MONK_MAX_NOTES 16
 #define MONK_MAX_UNISON 4
 #define MONK_UNISON_STAGGER 10 /* the vibrato phase offsets of the original's 10 voices */
+#define MONK_DRONE_VOICES 2   /* bodhi: the drone's monks (root, and a fifth, fourth or octave) */
 
 typedef struct {
     uint8_t note;
@@ -46,6 +47,22 @@ struct MonkSynthEngine {
     float gain_coeff;         /* per-sample one-pole coefficient for the two gains above */
 
     float scratch_mono[MONK_MAX_BUF]; /* FM-1 port: the voices add into it; the delay writes the output */
+
+    /* bodhi: the drone, monks that keep singing under the played one, through the same echo. Its own voices, vowel
+     * and level; the played voice's head, breath and vibrato. Mixed before the echo, so the played voice's pitch
+     * compensation is applied before the echo too (upstream applied it after, to the echoes as well) */
+    MonkVoice drone[MONK_DRONE_VOICES];
+    int drone_count;           /* voices singing: 0 (off, releasing), 1 or 2 */
+    float drone_level;         /* 0-1 */
+    float current_drone_gain;  /* smoothed: drone_level * the drone's pitch compensation */
+    float current_lead_gain;   /* smoothed: the played voice's pitch compensation, before the echo */
+    float drone_vowel;         /* D.VOWEL, before the breath moves it */
+    float drone_sung_vowel;    /* the vowel last given to the drone's voices */
+    float drone_lp_a;          /* the low-pass's coefficient, from D.VOWEL: ~500 Hz (closed) to ~2.5 kHz (open) */
+    float drone_lp1, drone_lp2;   /* the low-pass's two poles */
+    float drone_breath_phase;  /* 0-1, one breath in ~7 s: the vowel and the level rise and fall with it */
+    float drone_breath_step;   /* phase per sample */
+    float scratch_drone[MONK_MAX_BUF];
 };
 
 #endif

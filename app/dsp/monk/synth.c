@@ -76,6 +76,24 @@ void monk_synth_init(MonkSynthEngine *s, float sample_rate) {
         s->voices[i].rng_state = 12345 + i * 7919;
     }
 
+    for (int i = 0; i < MONK_DRONE_VOICES; i++) {   /* bodhi: the drone, slow to come and go */
+        MonkVoice *d = &s->drone[i];
+        monk_voice_init(d, sample_rate);
+        d->vibrato_phase = (float)(MONK_SINE_TBL_SIZE * (MAX_UNISON + i)) / MONK_UNISON_STAGGER;
+        d->rng_state = 12345 + (MAX_UNISON + i) * 7919;
+        monk_voice_set_attack(d, 2.0f);
+        monk_voice_set_release(d, 3.0f);
+        monk_voice_set_glide(d, 0.6f);
+        /* its own vibrato, not the played voice's: slow and shallow. The voice's vibrato is (depth + 0.2)
+         * semitones at any depth, ~20 cents at 4-7 Hz: under a low drone that flutter sounds like an engine. A
+         * depth below 0 (set here, past the setter's clamp) makes it ~5 and ~8 cents, at the slowest rate */
+        monk_voice_set_vibrato_rate(d, 0.0f);
+        d->vibrato_depth = i ? -0.12f : -0.15f;
+    }
+    s->drone_breath_step = 1.0f / (7.0f * sample_rate);
+    monk_synth_set_drone_vowel(s, 0.2f);
+    s->current_lead_gain = -1.0f;   /* unset: the first process() call snaps to it */
+
     monk_delay_init(&s->delay, sample_rate);
     s->cc_volume = 0.1f;
     s->level = 1.0f;
@@ -94,6 +112,10 @@ void monk_synth_set_sample_rate(MonkSynthEngine *s, float sample_rate) {
     s->gain_coeff = gain_smoothing_coeff(sample_rate);
     for (int i = 0; i < MAX_UNISON; i++)
         monk_voice_set_sample_rate(&s->voices[i], sample_rate);
+    for (int i = 0; i < MONK_DRONE_VOICES; i++)
+        monk_voice_set_sample_rate(&s->drone[i], sample_rate);
+    s->drone_breath_step = 1.0f / (7.0f * sample_rate);
+    monk_synth_set_drone_vowel(s, s->drone_vowel);
     monk_delay_set_sample_rate(&s->delay, sample_rate);
 }
 
@@ -102,6 +124,12 @@ void monk_synth_reset(MonkSynthEngine *s) {
         return;
     for (int i = 0; i < MAX_UNISON; i++)
         monk_voice_reset(&s->voices[i]);
+    for (int i = 0; i < MONK_DRONE_VOICES; i++)
+        monk_voice_reset(&s->drone[i]);
+    s->drone_count = 0;
+    s->current_drone_gain = 0.0f;
+    s->drone_lp1 = s->drone_lp2 = 0.0f;
+    s->current_lead_gain = -1.0f;
     monk_delay_reset(&s->delay);
     s->held_count = 0;
     s->cc_volume = 0.1f;
@@ -225,6 +253,8 @@ void monk_synth_set_voice(MonkSynthEngine *s, float v) {
         return;
     s->base_voice = v;
     apply_voice_spread(s);
+    for (int i = 0; i < MONK_DRONE_VOICES; i++)   /* bodhi: the drone's head is the played voice's */
+        monk_voice_set_voice(&s->drone[i], clamp01(v));
 }
 void monk_synth_set_glide(MonkSynthEngine *s, float v) {
     if (!s)
@@ -255,6 +285,8 @@ void monk_synth_set_aspiration(MonkSynthEngine *s, float v) {
         return;
     for (int i = 0; i < MAX_UNISON; i++)
         monk_voice_set_aspiration(&s->voices[i], v);
+    for (int i = 0; i < MONK_DRONE_VOICES; i++)
+        monk_voice_set_aspiration(&s->drone[i], v);
 }
 void monk_synth_set_attack(MonkSynthEngine *s, float v) {
     if (!s)
@@ -402,9 +434,73 @@ float monk_synth_get_pitch_normalized(MonkSynthEngine *s) {
     return norm;
 }
 
+/* ---- bodhi: the drone ---- */
+
+/* the played voices silent and the echo emptied now; the drone goes on (it fades only when it is set off) */
+void monk_synth_silence(MonkSynthEngine *s) {
+    if (!s)
+        return;
+    for (int i = 0; i < MAX_UNISON; i++) {
+        float ph = s->voices[i].vibrato_phase;
+        monk_voice_reset(&s->voices[i]);
+        s->voices[i].vibrato_phase = ph;   /* (the unison's staggered vibratos stay staggered) */
+    }
+    s->held_count = 0;
+    monk_delay_reset(&s->delay);
+}
+
+/* count voices sing (0: the drone fades out), at hz[0] and hz[1]; a singing voice glides to a new pitch */
+void monk_synth_set_drone(MonkSynthEngine *s, int count, const float *hz) {
+    if (!s)
+        return;
+    if (count < 0)
+        count = 0;
+    if (count > MONK_DRONE_VOICES)
+        count = MONK_DRONE_VOICES;
+    for (int i = 0; i < MONK_DRONE_VOICES; i++) {
+        MonkVoice *d = &s->drone[i];
+        if (i < count) {
+            if (d->active)
+                monk_voice_set_pitch_target(d, hz[i]);
+            else
+                monk_voice_note_on(d, hz[i], 1.0f);
+        } else if (d->active) {
+            monk_voice_note_off(d);
+        }
+    }
+    s->drone_count = count;
+}
+static void drone_sing_vowel(MonkSynthEngine *s, float v) {
+    s->drone_sung_vowel = v;
+    for (int i = 0; i < MONK_DRONE_VOICES; i++)
+        monk_voice_set_vowel(&s->drone[i], v);
+}
+/* the drone's vowel, and with it the low-pass that rounds the low voices' buzz into a hum */
+void monk_synth_set_drone_vowel(MonkSynthEngine *s, float v) {
+    if (!s)
+        return;
+    v = clamp01(v);
+    s->drone_vowel = v;
+    float fc = 500.0f + 2000.0f * v;
+    s->drone_lp_a = 1.0f - monk_expf(-6.2831853f * fc / s->drone[0].sample_rate);
+    drone_sing_vowel(s, v);
+}
+void monk_synth_set_drone_level(MonkSynthEngine *s, float v) {
+    if (s)
+        s->drone_level = clamp01(v);
+}
+int32_t monk_synth_drone_active(const MonkSynthEngine *s) {
+    for (int i = 0; s && i < MONK_DRONE_VOICES; i++)
+        if (monk_voice_is_active(&s->drone[i]) || s->drone[i].env_stage == ENV_RELEASE)
+            return 1;
+    return 0;
+}
+
 /* ---- Audio processing ---- */
 
-/* Process pipeline: sum unison voices → stereo delay → gain staging. */
+/* Process pipeline: sum unison voices → (bodhi) their pitch compensation, the drone added → stereo delay → gain
+ * staging. Upstream applied the pitch compensation after the delay, to the echoes as well; with the drone mixed in
+ * it is applied to each part before the delay, and only CC7 * level after it. */
 /* Render one chunk of at most MAX_BUF samples (the scratch buffer size). */
 static void process_chunk(MonkSynthEngine *s, float *out_l, float *out_r, uint32_t n) {
     memset(s->scratch_mono, 0, n * sizeof(float));
@@ -421,20 +517,47 @@ static void process_chunk(MonkSynthEngine *s, float *out_l, float *out_r, uint32
         monk_voice_process(&s->voices[v], s->scratch_mono, n); /* adds */
     }
 
-    /* Apply smoothed voice gain (1/sqrt(unison_count)). One-pole per sample:
-     * the ramp takes a fixed time regardless of chunk length. */
+    /* Apply smoothed voice gain (1/sqrt(unison_count)) and the played voice's
+     * pitch compensation. One-pole per sample: the ramp takes a fixed time
+     * regardless of chunk length. */
     const float k = s->gain_coeff;
+    float lead_target = monk_voice_amplitude(&s->voices[0]);
+    if (s->current_lead_gain < 0.0f)
+        s->current_lead_gain = lead_target;
     for (uint32_t i = 0; i < n; i++) {
         s->current_voice_gain += k * (s->target_voice_gain - s->current_voice_gain);
-        s->scratch_mono[i] *= s->current_voice_gain;
+        s->current_lead_gain += k * (lead_target - s->current_lead_gain);
+        s->scratch_mono[i] *= s->current_voice_gain * s->current_lead_gain;
+    }
+
+    /* bodhi: the drone, its own level and pitch compensation (both voices sing near one pitch: the lower one's) */
+    if (s->drone_count > 0 || monk_synth_drone_active(s) || s->current_drone_gain > 1e-4f) {
+        memset(s->scratch_drone, 0, n * sizeof(float));
+        for (int v = 0; v < MONK_DRONE_VOICES; v++)
+            if (monk_voice_is_active(&s->drone[v]) || s->drone[v].env_stage == ENV_RELEASE || v < s->drone_count)
+                monk_voice_process(&s->drone[v], s->scratch_drone, n);
+        /* the breath: the vowel opens a little and the level swells, one breath in ~7 s */
+        s->drone_breath_phase += s->drone_breath_step * (float)n;
+        if (s->drone_breath_phase >= 1.0f)
+            s->drone_breath_phase -= 1.0f;
+        float b = monk_sinf(6.2831853f * s->drone_breath_phase);   /* -1..1 */
+        float bv = clamp01(s->drone_vowel + 0.06f * b);
+        if (bv - s->drone_sung_vowel > 0.004f || s->drone_sung_vowel - bv > 0.004f)
+            drone_sing_vowel(s, bv);   /* (in steps: each step rebuilds the voices' grains) */
+        float drone_target = s->drone_level * monk_voice_amplitude(&s->drone[0]) * (0.85f + 0.15f * b);
+        const float a = s->drone_lp_a;
+        for (uint32_t i = 0; i < n; i++) {
+            s->drone_lp1 += a * (s->scratch_drone[i] - s->drone_lp1);
+            s->drone_lp2 += a * (s->drone_lp1 - s->drone_lp2);
+            s->current_drone_gain += k * (drone_target - s->current_drone_gain);
+            s->scratch_mono[i] += s->drone_lp2 * s->current_drone_gain;
+        }
     }
 
     monk_delay_process(&s->delay, s->scratch_mono, out_l, out_r, n);
 
-    /* Output gain: pitch compensation * CC7 * level. The pitch term follows
-     * the (per-sample) glide, so smooth it the same way instead of holding
-     * one value per chunk, which stair-stepped at chunk boundaries. */
-    float target_gain = monk_voice_amplitude(&s->voices[0]) * s->cc_volume * s->level;
+    /* Output gain: CC7 * level (the pitch compensation is applied above) */
+    float target_gain = s->cc_volume * s->level;
     if (s->current_out_gain < 0.0f)
         s->current_out_gain = target_gain;
     for (uint32_t i = 0; i < n; i++) {
