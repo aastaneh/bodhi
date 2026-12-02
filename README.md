@@ -39,9 +39,27 @@ needs Python 3 with Pillow.
 
 ## Install on an FM-1
 
-Back up your FM-1 first. M-VAVE's updater restores the official firmware.
+Back up your FM-1 first. Releases are on the [releases page](https://github.com/aastaneh/bodhi/releases).
 
-    python3 base/tools/fm1_install.py app/build/bodhi.fwsc
+From a computer, with Python 3 and fm1-base's MIDI tools (`cd base && uv sync --frozen --group device`):
+
+    base/.venv/bin/python base/tools/fm1_install.py --classic bodhi-X.Y.fwsc
+
+Use `--classic`. fm1-base's faster install, which only sends the sectors that changed, stalls when bodhi is installed
+over Felucca: the FM-1 stays in update mode. Running the same command with `--classic` finishes that update. The
+same applies to fm1-base's web installer, so bodhi has no install page of its own yet.
+
+If an install is cut off, the FM-1 waits in update mode: plug it in again and run the same command. With
+m-bootloader, hold PLAY while switching on and choose MIDI MODE, or install with M-Flasher from DOWNLOAD MODE.
+To go back, install another firmware from [The Firmware Hub](https://thefirmwarehub.com/), or M-VAVE's official
+firmware with their updater.
+
+### Saved data and other firmwares
+
+bodhi keeps its settings in two 4 KiB flash sectors, at 0xDC000 and 0xFC000. It doesn't read projects, patterns or
+samples that other firmwares saved, and it ignores whatever another firmware left in those two sectors, starting from
+its defaults instead. Pressing SAVE in bodhi overwrites those two sectors, so another firmware's data stored there
+is lost. Back up anything you want to keep before installing bodhi.
 
 ## Licence
 

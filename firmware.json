@@ -7,8 +7,8 @@
   "tagline": "the chanting monk, on the FM-1",
   "description": "A monophonic chanting-monk voice for the M-VAVE FM-1: formant-wave-function (FOF) singing from MonkSynth, played from the keys with key pressure opening the vowel, with glide, vibrato, unison and a stereo echo.",
   "tags": ["synth"],
-  "install": "https://aastaneh.github.io/bodhi/install/",
-  "site": "https://aastaneh.github.io/bodhi/",
+  "install": "https://github.com/aastaneh/bodhi#install-on-an-fm-1",
+  "site": "https://github.com/aastaneh/bodhi",
   "source": "https://github.com/aastaneh/bodhi",
   "screenshot": "app/docs/img/screen-playing.png",
   "hardware": {

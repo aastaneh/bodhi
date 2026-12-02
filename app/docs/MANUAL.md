@@ -10,8 +10,9 @@ notes. Press a key harder and the vowel opens.
 
 ## 1. Install
 
-BODHI is not released yet. To build it and install a development build, see the repository's README.
-To go back, install M-VAVE's official firmware with their updater.
+See the repository's README: install with `fm1_install.py --classic`, and what bodhi does with other
+firmwares' saved data. To go back, install another firmware from The Firmware Hub, or M-VAVE's official firmware
+with their updater.
 
 ## 2. The screen
 
