@@ -6,6 +6,8 @@
  *   the sky        a starfield flying out of the monk's head: ECHO sets how many stars, the voice how fast; a "glow"
  *                  follows the sound and fades slower the more ECHO there is, so the stars race on while echoes ring
  *   the aura       hue-cycling plasma rings around the head, from MONKS 2 up, brighter as the monks sing louder
+ *   the ritual     each drum stroke a saffron shockwave out of the monk, each clash of the cymbals a white ring and
+ *                  the stars rushing, the bell a slow golden ring of sparks
  *   the choir      MONKS - 1 smaller monks behind the first, singing along; SPREAD sizes their heads apart. With the
  *                  drone on, its monks are there too, humming, and the aura breathes slowly with them
  *   the monk       each factory preset its own: robe, sash, eyes, and extras (sunglasses, a hat, a third eye ...)
@@ -272,6 +274,66 @@ static void stars(uint32_t n, int32_t speed, uint32_t tint)
     }
 }
 
+/* -------------------------------------------------------------- the ritual --- */
+#define NRING 6
+static struct {
+    uint32_t t0;                         /* when it was struck (0: none) */
+    uint8_t kind, v;                     /* 0 drum, 1 cymbals, 2 bell; its strength 0..255 */
+} ring[NRING];
+static uint32_t seen_nga, seen_sil, seen_bell;
+static float rush;                       /* the cymbals' push on the stars, fading */
+
+static void ring_add(uint32_t kind, uint32_t t)
+{
+    uint32_t i, k = 0, oldest = 0xFFFFFFFFu;
+    for (i = 0; i < NRING; i++)          /* a free one, or the oldest */
+        if (!ring[i].t0 || ring[i].t0 < oldest)
+            oldest = ring[i].t0, k = i;
+    ring[k].t0 = t ? t : 1u;
+    ring[k].kind = (uint8_t)kind;
+    ring[k].v = (uint8_t)(ui_hit_v > 1.0f ? 255u : (uint32_t)(ui_hit_v * 255.0f));
+}
+
+static void rings(uint32_t t)
+{
+    static const uint16_t LIFE[3] = {750, 450, 1400};
+    uint32_t i, k;
+    if (ui_hit_nga != seen_nga)
+        seen_nga = ui_hit_nga, ring_add(0, t);
+    if (ui_hit_sil != seen_sil) {
+        seen_sil = ui_hit_sil, ring_add(1, t);
+        rush = 1.0f;
+    }
+    if (ui_hit_bell != seen_bell)
+        seen_bell = ui_hit_bell, ring_add(2, t);
+    for (i = 0; i < NRING; i++) {
+        uint32_t age = t - ring[i].t0, kind = ring[i].kind, n, b;
+        int32_t rad;
+        uint16_t c;
+        if (!ring[i].t0)
+            continue;
+        if (age >= LIFE[kind]) {
+            ring[i].t0 = 0;
+            continue;
+        }
+        b = (LIFE[kind] - age) * (96u + ring[i].v * 159u / 255u) / LIFE[kind];   /* fading */
+        rad = kind == 0u ? 24 + (int32_t)(age * 3u / 10u)                         /* the drum: slow, wide */
+            : kind == 1u ? 30 + (int32_t)(age * 6u / 10u)                         /* the cymbals: fast */
+                         : 66 + (int32_t)(age / 20u);                              /* the bell: round the head */
+        c = kind == 0u ? hsv565(110, 220, b) : kind == 1u ? hsv565(200, 40, b) : hsv565(170, 90, b * 5u / 4u > 255u ? 255u : b * 5u / 4u);
+        n = (uint32_t)rad * 3u / 2u + 16u;                                         /* points round it */
+        if (n > 160u)
+            n = 160u;
+        for (k = 0; k < n; k++) {
+            uint32_t a = (k * 256u / n + (kind == 2u ? age / 8u : 0u)) & 255u;
+            int32_t x = HEAD_X + SIN8[(a + 64u) & 255u] * rad / 127, y = HEAD_Y + SIN8[a] * rad * 3 / (4 * 127);
+            if (kind == 2u && (k & 3u))  /* the bell: sparks, not a line */
+                continue;
+            cv_rect(x, y, kind == 1u ? 1 : kind == 2u ? 3 : 2, kind == 2u ? 3 : 2, c);
+        }
+    }
+}
+
 /* ----------------------------------------------------------------- the scene --- */
 /* the choir's places behind the first monk: x, scale; by how many join him */
 static const struct {
@@ -315,8 +377,10 @@ static void draw_scene(void)
     cv_begin(SC_W, SC_H, C_BLACK);
     if (trip > 0.01f)
         aura((uint32_t)(trip * 230.0f), t);
-    stars(10u + (uint32_t)(echo * 62.0f), 2 + (int32_t)(sc.glow * 30.0f + echo * 3.0f),
+    rush *= 0.85f;                       /* the cymbals' rush, gone in ~0.3 s */
+    stars(10u + (uint32_t)(echo * 62.0f) + (uint32_t)(rush * 30.0f), 2 + (int32_t)(sc.glow * 30.0f + echo * 3.0f + rush * 18.0f),
           STYLE[p].flags & ST_RAINBOW ? (t / 2u) % 1536u : 1000u);
+    rings(t);
     extra = monks > 1u ? monks - 1u : 0u;
     if (extra < drone)                   /* the drone's monks, when the choir has fewer */
         extra = drone;
@@ -340,7 +404,7 @@ static void draw_scene(void)
  * the stars are fast, 15 at rest) */
 static int scene_due(void)
 {
-    uint32_t now = plat_ms(), every = sc.glow > 0.02f || set.p[P_UNISON] > 1u || ui_drone > 0.02f ||
+    uint32_t now = plat_ms(), every = sc.glow > 0.02f || set.p[P_UNISON] > 1u || ui_drone > 0.02f || sq.run || rush > 0.02f ||
                                           STYLE[set.preset].flags & ST_RAINBOW
                                           ? 33u : 66u;
     return now - sc.drawn_at >= every;

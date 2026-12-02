@@ -1,0 +1,79 @@
+# bodhi 0.3: the ritual percussion, in the host simulator
+#   app/build/host/bodhi_host app/tests/ritual.txt app/build/host
+wait 600
+# RABTEN: the CADENCE pattern plays with the ceremony from the start; a cycle opens with a clash and the drum
+expect pattern 1
+expect ritual 1
+expect hits_nga >0
+expect hits_sil >0
+# the RITUAL page (REC)
+tap REC
+wait 30
+expect page 7
+# ROLLS at a brisk tempo: the drum every four beats, and a roll of the cymbals closing every cycle
+turn K1 3
+wait 30
+expect pattern 4
+turn K2 127
+wait 30
+expect tempo 127
+wav ritual-rolls.wav
+wait 11000
+wavstop
+expect hits_sil >12
+expect peak_db_min -40
+shot ritual.png
+# PLAY: the ceremony stops with a cadence on the next beat, then nothing
+tap PLAY
+wait 1500
+expect ritual 0
+expect drone_voices 0
+expect hits >0
+wait 5000
+expect level <5
+# and starts again
+tap PLAY
+wait 200
+expect ritual 1
+# BELL: the bell opens the cycle
+turn K1 1
+wait 30
+expect pattern 5
+tap PLAY
+wait 1500
+tap PLAY
+wait 300
+expect hits_bell >0
+# OFF: no percussion, the drone goes on
+turn K1 -9
+wait 100
+expect pattern 0
+expect ritual 0
+expect drone_voices 2
+# MIDI channel 10: the drum, the cymbals and the bell, one stroke each
+midi 99 24 64
+midi 99 31 64
+midi 99 35 64
+wait 200
+expect hits_bell >1
+# a monk's note on channel 10 is percussion, not the monk
+midi 99 3C 64
+wait 100
+expect note -1
+# saved with the rest, and back after a restart
+turn K3 10
+wait 30
+tap SAVE
+wait 30
+reboot
+wait 600
+expect pattern 0
+expect tempo 127
+expect page 7
+# the headphone jack: with nothing in it, the drum is voiced for the FM-1's speaker
+jack out
+wait 300
+expect speaker 1
+jack in
+wait 300
+expect speaker 0

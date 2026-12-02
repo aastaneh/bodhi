@@ -15,6 +15,9 @@ then press Install on bodhi's card.
 - One voice, last note wins, with glide. Key velocity and **key pressure**: pressure opens the vowel.
 - **A drone** of monks behind him on the scale's root (alone, or with its fifth, fourth or octave), and **scale lock**:
   pentatonics, Japan's *in* and *yo*, ragas Bhairav, Malkauns, Yaman and Bhairavi, maqam Hijaz.
+- **Ritual percussion**, synthesized: the *nga* drum, the *silnyen* cymbals and the *drilbu* bell, playing a
+  monastery's gestures (cadences and accelerating rolls, not a grid), sparse under the chant. PLAY starts and stops the
+  ceremony.
 - Up to 4 unison monks with detune and head spread, vibrato, breath, an ADSR envelope, and the stereo echo.
 - MonkSynth's six factory presets.
 - MIDI in over USB and TRS (pitch bend moves the vowel, as in Delay Lama), and MIDI out over USB. USB audio.

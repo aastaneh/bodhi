@@ -5,7 +5,8 @@ open-source take on AudioNerdz's Delay Lama. It plays one voice: the last key yo
 notes. Press a key harder and the vowel opens.
 
 Behind him, other monks hold a **drone** on the scale's root, and **scale lock** keeps every key in a scale: the
-pentatonics, Japan's *in* and *yo*, ragas and maqam Hijaz. Play the chant over the drone.
+pentatonics, Japan's *in* and *yo*, ragas and maqam Hijaz. A monastery's **ritual percussion** keeps time, sparsely:
+the big *nga* drum, the *silnyen* cymbals and the *drilbu* bell. Play the chant over the drone and the ritual.
 
 ![BODHI singing: the name and preset at the top, the note on the right, the monk with his mouth open, and the VOICE page's four knobs](img/screen-playing.png "BODHI singing")
 
@@ -29,7 +30,10 @@ with their updater.
   ECHO high they keep racing while the echoes ring out.
 - **The choir:** with MONKS above 1, the others sing behind him, and a psychedelic aura ripples out around them,
   brighter as they sing louder. SPREAD gives the choir different head sizes.
-- **The drone's monks** hum behind him while the drone is on, and the aura breathes slowly with them.
+- **The drone's monks** hum behind him while the drone is on, and the aura breathes slowly with them. They rise in
+  and sink away as the drone swells and fades.
+- **The ritual:** each drum stroke sends a saffron shockwave out of the monk, each clash of the cymbals a white ring
+  and a rush of stars, and the bell a slow ring of golden sparks round his head.
 - **The page** shows the name of the page and its four knobs, K1 to K4. Each knob shows its value from 0 to 100,
   with a bar. A knob you turn is lit for a moment.
 
@@ -43,9 +47,9 @@ with their updater.
 | SELECT | VOWEL, on every page: the original's XY pad, up and down |
 | ALGO | HEAD, on every page: the size of the monk's head, from deep to high |
 | PRESET | The factory monks: RABTEN, DORJE, JAMYANG, NGAWANG, TINLEY, MONASTARY |
-| HOME, EDIT, ENV, FX, GLO, LFO, ARP | The page that K1 to K4 set (below) |
+| HOME, EDIT, ENV, FX, GLO, LFO, ARP, REC | The page that K1 to K4 set (below) |
 | SAVE | Store the settings. SAVE is lit while they have changed |
-| PLAY | The drone: press to stop it (it fades out) or start it again (it swells in). PLAY is lit while it sings. Hold PLAY for silence: every note off, the echo emptied |
+| PLAY | The ceremony, the drone and the ritual together: press to stop it (the drone fades out, the ritual closes with a cadence) or start it again. PLAY is lit while it plays. Hold PLAY for silence: every note off, the echo emptied |
 | MASTER | The volume |
 
 ### The pages
@@ -59,6 +63,7 @@ with their updater.
 | GLO | CHOIR | MONKS | DETUNE | SPREAD | GLIDE |
 | LFO | SCALE | SCALE | ROOT | DRONE | D.LEVEL |
 | ARP | DRONE | DRONE | D.VOWEL | D.OCTAVE | D.LEVEL |
+| REC | RITUAL | PATTERN | TEMPO | ROLL | PERC |
 
 - **GLIDE** is how slowly the monk slides from one note to the next.
 - **BREATH** is the air in the voice.
@@ -95,18 +100,48 @@ volume. It takes the voice's HEAD, BREATH and VIBRATO, comes in and fades out ov
 the echo with the voice. Changing ROOT glides it to the new note. PLAY stops and starts it, and it is on when
 BODHI starts.
 
+### The ritual
+
+In a Tibetan monastery, only drums and cymbals play while the monks chant: the cymbals lead, the drum follows, and
+the hand bell marks the start of a section. BODHI synthesizes three of them:
+
+- **The nga**, the large double-headed frame drum, struck with a curved stick.
+- **The silnyen**, the flatter cymbals of the Nyingma and Kagyu schools, struck horizontally. A soft stroke swells
+  instead of crashing.
+- **The drilbu**, the hand bell. Its two lowest partials beat slowly as it rings.
+
+The ritual isn't a drum machine's grid. It plays in cycles of 16 beats, mostly with single strokes, **cadences** (a
+clash of the cymbals with the drum) and **rolls**: the cymbals struck faster and softer, like a bouncing ball,
+closing a cycle and landing on the next one's cadence. Nothing is quite on the beat or quite as loud as the last
+stroke, and it is kept sparse so the monks stay in front.
+
+| PATTERN | What it plays |
+| --- | --- |
+| OFF | Nothing: the drone alone |
+| CADENCE | The sparest: a cadence opens each cycle, and the drum strikes once at its middle |
+| PULSE | The drum every second beat, a soft swell of the cymbals halfway |
+| HEARTBEAT | The drum's double beat every four beats, the second softer and sooner |
+| ROLLS | The drum every four beats, and a roll of the cymbals closing every cycle |
+| BELL | The bell opens each cycle and rings again halfway, the drum softly between |
+
+**TEMPO** is 30 to 90 beats a minute: ritual music is slow. **ROLL** is how often a roll closes a cycle, and how long
+it is (ROLLS always has one). **PERC** is the percussion's volume. PLAY starts the ritual with the drone, and
+stopping it plays a last cadence. The drone and the ritual have their own settings: DRONE OFF leaves the ritual alone,
+PATTERN OFF the drone alone.
+
 ## 4. Saving
 
 SAVE stores everything: every knob (the scale and the drone too), the octave, the preset name and the page. The settings come back when the FM-1
 is switched on. Loading a preset changes the knobs but saves nothing until you press SAVE. Each preset has its own
-scale and drone: RABTEN sings raga Malkauns over a low fifth, DORJE a minor pentatonic over a deep root, JAMYANG
-the *yo* scale on D, NGAWANG the *in* scale on E over a fourth, TINLEY raga Yaman, and MONASTARY raga Bhairav.
-Settings saved by BODHI 0.1 are kept, with the preset's scale and drone added.
+scale, drone and ritual: RABTEN sings raga Malkauns over a low fifth to slow cadences, DORJE a minor pentatonic over
+a deep root to a heartbeat, JAMYANG the *yo* scale on D with the bell, NGAWANG the *in* scale on E over a fourth
+with rolls, TINLEY raga Yaman to a pulse, and MONASTARY raga Bhairav with rolls. Settings saved by BODHI 0.1 and 0.2
+are kept, with what they didn't have taken from their preset.
 
 ## 5. MIDI and audio
 
 The keys go out over USB-MIDI on channel 1 as notes and key pressure. BODHI plays what comes in over USB and the TRS
-jack, on any channel:
+jack, on any channel but 10:
 
 | Message | What it does |
 | --- | --- |
@@ -118,7 +153,11 @@ jack, on any channel:
 | CC 7 | LEVEL |
 | CC 12 | ECHO |
 | CC 13 | HEAD |
-| CC 123 | All notes off |
+| CC 123 | All notes off, and the echo emptied (as holding PLAY) |
+
+Notes on **channel 10** play the ritual's instruments, by the General MIDI drum map, with their velocity: 35, 36,
+41 and 43 the nga; 49, 52, 55 and 57 a clash of the silnyen; 51 and 59 a soft stroke of the silnyen; 53, 80 and 81
+the drilbu.
 
 Over USB, the FM-1 is also an audio device: a computer can record BODHI.
 

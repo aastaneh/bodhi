@@ -14,6 +14,7 @@ words = "words.tsv"
 # ble_stack = "own" (smaller) is the way to bring it back.
 ble = false
 companion = true               # the saved settings as a file for a page (app.h APP_FILE_OBJS)
+headphones = true              # the jack read (plat_headphones): on the speaker the drum is voiced for it (ritual.c)
 # the site (tools/make_site.py, tools/publish_site.sh)
 tagline = "the chanting monk, on the FM-1"
 repo = "https://github.com/aastaneh/bodhi"
@@ -21,7 +22,7 @@ licence = "GPL-3.0-only"
 credits = "Built on fm1-base and felucca-bsp (MPL-2.0); the voice is MonkSynth's DSP by Jonathan Taylor (MIT), after AudioNerdz's Delay Lama."
 # firmware.json, for firmware hubs (fm1-base docs/FIRMWARE-JSON.md)
 author = "Amin Astaneh"
-description = "A chanting monk for the M-VAVE FM-1: MonkSynth's formant-wave-function (FOF) singer played from the keys over a drone of monks, with scale lock (pentatonics, Japanese scales, ragas, maqam Hijaz), key pressure opening the vowel, glide, unison and a stereo echo."
+description = "A chanting monk for the M-VAVE FM-1: MonkSynth's formant-wave-function (FOF) singer played from the keys over a drone of monks and synthesized ritual percussion (nga drum, silnyen cymbals, drilbu bell), with scale lock (pentatonics, Japanese scales, ragas, maqam Hijaz), key pressure opening the vowel, glide, unison and a stereo echo."
 tags = ["synth"]
 install = "https://thefirmwarehub.com/#fw-bodhifm1"   # The Firmware Hub (classic install). Not fm1-base's web installer yet: its fast install
 # stalls over Felucca (see README); base/tools/publish_site.sh app X.Y once that is fixed

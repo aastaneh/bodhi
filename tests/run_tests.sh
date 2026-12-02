@@ -3,7 +3,7 @@
 # Copyright (C) 2026 the bodhi authors
 # bodhi's tests: MonkSynth's DSP unit tests (with libm and with fastmath.h, as the firmware), the whole app in
 # fm1-base's simulator (app/tests/basic.txt: keys, pressure, pages, presets, MIDI, saving, the screen reader;
-# app/tests/scale.txt: scale lock and the drone), and the
+# app/tests/scale.txt: scale lock and the drone; app/tests/ritual.txt: the percussion), and the
 # update path against bodhi's package when one is built (./build.sh first). Screenshots and sound in app/build/host.
 # fm1-base's own tests: base/tests/run_tests.sh.
 #   tests/run_tests.sh
@@ -29,6 +29,7 @@ run monk-dsp sh app/dsp/monk/tests/run.sh
 run host-build sh build.sh --host
 run host-basic $B/host/bodhi_host app/tests/basic.txt $B/host
 run host-scale $B/host/bodhi_host app/tests/scale.txt $B/host
+run host-ritual $B/host/bodhi_host app/tests/ritual.txt $B/host
 if [ -f $B/bodhi.fwsc ]; then
     run ota-entry sh -c "$CC -w -o $OUT/ota_test base/tests/ota_test.c && $OUT/ota_test $B/bodhi.fwsc"
     run update-loader sh -c "head -c 100000 $B/bodhi.bin > $OUT/old_app.bin && \

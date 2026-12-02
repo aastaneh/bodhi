@@ -9,9 +9,12 @@
  *   PRESET          the factory monks
  *   HOME EDIT ENV FX GLO   the page K1..K4 set (VOICE, BREATH, ENVELOPE, ECHO, CHOIR)
  *   LFO, ARP        the SCALE and DRONE pages: scale lock (the keys snap down to the scale) and the drone
- *   PLAY            the drone: start it (it swells in) or stop it (it fades out); held, silence: the notes and the echo
+ *   REC             the RITUAL page: the percussion's pattern, tempo, rolls and level (ritual.c)
+ *   PLAY            the ceremony, the drone and the percussion: start it or stop it (the drone fades, the percussion
+ *                   closes with a cadence); held, silence: the notes and the echo
  *   SAVE            store the settings (lit while they have changed)
- *   MIDI in         notes, pitch bend -> vowel (Delay Lama's), channel and key pressure, CC 1 5 7 12 13
+ *   MIDI in         notes, pitch bend -> vowel (Delay Lama's), channel and key pressure, CC 1 5 7 12 13; channel 10's
+ *                   notes play the percussion (36 the drum, 49 the cymbals, 53 the bell, and their neighbours)
  *
  * Part of the unity build (fm1-base device/unity.c, host/plat_host.c), after the platform: gfx.c and announce.c are in
  * scope. The engine runs only in the audio interrupt: the UI hands it notes through a queue and parameters through
@@ -24,9 +27,11 @@
 enum {
     P_VOWEL, P_HEAD, P_GLIDE, P_VIB, P_VIBRATE, P_BREATH, P_PRESS, P_ATTACK, P_DECAY, P_SUSTAIN, P_RELEASE, P_ECHO,
     P_TIME, P_LEVEL, P_UNISON, P_DETUNE, P_SPREAD,
-    P_SCALE, P_ROOT, P_DRONE, P_DVOWEL, P_DOCT, P_DLEVEL, NP
+    P_SCALE, P_ROOT, P_DRONE, P_DVOWEL, P_DOCT, P_DLEVEL,
+    P_PATTERN, P_TEMPO, P_ROLL, P_PERC, NP
 };
 #define NP1 (P_SPREAD + 1)                /* the parameters of bodhi 0.1's settings */
+#define NP2 (P_DLEVEL + 1)                /* and 0.2's */
 typedef struct {
     const char *name;
     uint8_t max;                         /* values 0..max (UNISON 1..4: min below) */
@@ -57,6 +62,7 @@ static const char *const NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", 
 static const char *const DRONE_NAME[NDRONE] = {"OFF", "ROOT", "+5TH", "+4TH", "+OCT"};
 static const uint8_t DRONE_UP[NDRONE] = {0, 0, 7, 5, 12};
 static const char *const DOCT_NAME[3] = {"LOW", "MID", "HIGH"};   /* the drone's root from C2, C3 or C4 */
+extern const char *const PATTERN_NAME[];                            /* ritual.c's */
 static const pdesc_t PD[NP] = {
     [P_VOWEL] = {"VOWEL", 127, 0},   [P_HEAD] = {"HEAD", 127, 0},       [P_GLIDE] = {"GLIDE", 127, 0},
     [P_VIB] = {"VIBRATO", 127, 0},   [P_VIBRATE] = {"VIB RATE", 127, 0}, [P_BREATH] = {"BREATH", 127, 0},
@@ -67,10 +73,12 @@ static const pdesc_t PD[NP] = {
     [P_SCALE] = {"SCALE", NSCALE - 1, 0, SCALE_NAME}, [P_ROOT] = {"ROOT", 11, 0, NOTE_NAME},
     [P_DRONE] = {"DRONE", NDRONE - 1, 0, DRONE_NAME}, [P_DVOWEL] = {"D.VOWEL", 127, 0},
     [P_DOCT] = {"D.OCTAVE", 2, 0, DOCT_NAME},           [P_DLEVEL] = {"D.LEVEL", 127, 0},
+    [P_PATTERN] = {"PATTERN", 5, 0, PATTERN_NAME},      [P_TEMPO] = {"TEMPO", 127, 0},
+    [P_ROLL] = {"ROLL", 127, 0},                        [P_PERC] = {"PERC", 127, 0},
 };
 
 /* the pages: the button that shows each, and its four knobs */
-enum { PG_HOME, PG_EDIT, PG_ENV, PG_FX, PG_GLO, PG_SCALE, PG_DRONE, NPG };
+enum { PG_HOME, PG_EDIT, PG_ENV, PG_FX, PG_GLO, PG_SCALE, PG_DRONE, PG_RITUAL, NPG };
 static const struct {
     const char *name;
     uint8_t button;
@@ -83,6 +91,7 @@ static const struct {
     [PG_GLO] = {"CHOIR", B_GLO, {P_UNISON, P_DETUNE, P_SPREAD, P_GLIDE}},
     [PG_SCALE] = {"SCALE", B_LFO, {P_SCALE, P_ROOT, P_DRONE, P_DLEVEL}},
     [PG_DRONE] = {"DRONE", B_ARP, {P_DRONE, P_DVOWEL, P_DOCT, P_DLEVEL}},
+    [PG_RITUAL] = {"RITUAL", B_REC, {P_PATTERN, P_TEMPO, P_ROLL, P_PERC}},
 };
 
 /* MonkSynth's factory presets (its presets folder's .vstpreset files, their parameters at 0..127; MONKS as a count),
@@ -92,18 +101,19 @@ static const struct {
     const char *name;
     uint8_t p[NP];
 } PRESET[NPRESET] = {
-    /*            VOW HEAD GLI VIB VRT BRE PRS ATK DEC SUS REL ECH TIM LVL MNK DET SPR  SCL ROOT DRN DVW DOC DLV */
-    {"RABTEN", {64, 64, 64, 0, 64, 64, 48, 0, 0, 127, 0, 102, 64, 127, 1, 0, 0, 6, 0, 2, 25, 0, 80}},
-    {"DORJE", {64, 0, 51, 0, 64, 64, 48, 0, 0, 127, 0, 38, 64, 127, 1, 0, 0, 2, 0, 1, 10, 0, 90}},
-    {"JAMYANG", {64, 95, 64, 0, 64, 64, 48, 0, 0, 127, 0, 0, 64, 127, 1, 0, 0, 4, 2, 2, 40, 1, 70}},
-    {"NGAWANG", {64, 32, 102, 0, 64, 64, 48, 0, 0, 127, 0, 76, 64, 127, 1, 0, 0, 3, 4, 3, 20, 0, 75}},
-    {"TINLEY", {64, 127, 127, 0, 64, 64, 48, 0, 0, 127, 0, 114, 64, 127, 1, 0, 0, 7, 0, 2, 64, 1, 70}},
-    {"MONASTARY", {57, 0, 51, 12, 64, 4, 48, 14, 0, 127, 5, 38, 43, 127, 3, 59, 23, 5, 0, 2, 32, 1, 80}},
+    /* VOW HEAD GLI VIB VRT BRE PRS ATK DEC SUS REL ECH TIM LVL MNK DET SPR | SCL ROOT DRN DVW DOC DLV | PAT TMP ROL PRC */
+    {"RABTEN", {64, 64, 64, 0, 64, 64, 48, 0, 0, 127, 0, 102, 64, 127, 1, 0, 0, 6, 0, 2, 25, 0, 80, 1, 42, 30, 70}},
+    {"DORJE", {64, 0, 51, 0, 64, 64, 48, 0, 0, 127, 0, 38, 64, 127, 1, 0, 0, 2, 0, 1, 10, 0, 90, 3, 30, 0, 80}},
+    {"JAMYANG", {64, 95, 64, 0, 64, 64, 48, 0, 0, 127, 0, 0, 64, 127, 1, 0, 0, 4, 2, 2, 40, 1, 70, 5, 50, 20, 70}},
+    {"NGAWANG", {64, 32, 102, 0, 64, 64, 48, 0, 0, 127, 0, 76, 64, 127, 1, 0, 0, 3, 4, 3, 20, 0, 75, 4, 55, 80, 75}},
+    {"TINLEY", {64, 127, 127, 0, 64, 64, 48, 0, 0, 127, 0, 114, 64, 127, 1, 0, 0, 7, 0, 2, 64, 1, 70, 2, 64, 50, 65}},
+    {"MONASTARY", {57, 0, 51, 12, 64, 4, 48, 14, 0, 127, 5, 38, 43, 127, 3, 59, 23, 5, 0, 2, 32, 1, 80, 4, 40, 60, 85}},
 };
 
-#define SET_MAGIC 0x42444832u            /* "BDH2": the settings record; BDH1 (0.1's) is carried over, any other
-                                          * loads the defaults */
+#define SET_MAGIC 0x42444833u            /* "BDH3": the settings record; BDH1 (0.1's) and BDH2 (0.2's) are carried
+                                          * over, any other loads the defaults */
 #define SET_MAGIC1 0x42444831u
+#define SET_MAGIC2 0x42444832u
 typedef struct {                         /* bodhi 0.1's settings */
     uint32_t magic;
     uint8_t p[NP1];
@@ -112,6 +122,14 @@ typedef struct {                         /* bodhi 0.1's settings */
     uint8_t page;
     uint8_t rsv[1];
 } settings1_t;
+typedef struct {                         /* bodhi 0.2's */
+    uint32_t magic;
+    uint8_t p[NP2];
+    int8_t octave;
+    uint8_t preset;
+    uint8_t page;
+    uint8_t rsv[1];
+} settings2_t;
 typedef struct {
     uint32_t magic;
     uint8_t p[NP];
@@ -136,8 +154,11 @@ static volatile float ui_vowel = 0.5f;    /* the vowel the engine glides to */
 static volatile float ui_lead;            /* the played voice's envelope, 0..1 (the mouth sings with it alone) */
 static volatile float ui_drone;           /* the drone's envelope, 0..1: its aura and monks come and go with it */
 static uint8_t midi_note_map[128];        /* each MIDI note's note as scale lock made it (its note off plays the same) */
-static volatile uint8_t drone_run = 1;    /* PLAY: the drone sings (when DRONE is not OFF) */
+static volatile uint8_t drone_run = 1;    /* PLAY: the ceremony is on: the drone sings (when DRONE is not OFF) and the
+                                          * percussion plays (when PATTERN is not OFF) */
 static volatile uint8_t drone_req;        /* PLAY was pressed: the render starts or stops the drone */
+static volatile uint8_t on_speaker;       /* nothing in the headphone jack: the FM-1's speaker plays (the drum is voiced
+                                          * for it); read by the UI, plat_headphones */
 
 /* notes from the main loop to the render: a single-producer, single-consumer queue */
 #define NQ 32u
@@ -242,6 +263,8 @@ static void apply_params(void)
 
 static volatile uint32_t midi_count;
 static void ui_param_set(uint32_t p, int32_t v);
+#include "ritual.c"                      /* the percussion: the drum, the cymbals, the bell, and their patterns */
+static float tempo_bpm(uint32_t v) { return 30.0f + (float)v * (60.0f / 127.0f); }   /* TEMPO: 30..90 beats a minute */
 static void midi_in(void)                /* audio interrupt: the packets that came in */
 {
     uint32_t pkt;
@@ -251,6 +274,22 @@ static void midi_in(void)                /* audio interrupt: the packets that ca
         if (st == 0xF8u || st == 0xFEu)  /* clock, active sensing */
             continue;
         midi_count++;
+        if ((st & 0xF0u) == 0x90u && (st & 0x0Fu) == 9u) {   /* channel 10: the percussion, by GM's drum notes */
+            if (d2) {
+                float v = (float)d2 / 127.0f;
+                if (d1 == 35u || d1 == 36u || d1 == 41u || d1 == 43u)
+                    rt_nga(v);
+                else if (d1 == 49u || d1 == 52u || d1 == 55u || d1 == 57u)
+                    rt_sil(v, 0);
+                else if (d1 == 51u || d1 == 59u)
+                    rt_sil(v, 1);
+                else if (d1 == 53u || d1 == 80u || d1 == 81u)
+                    rt_bell(v);
+            }
+            continue;
+        }
+        if ((st & 0xF0u) == 0x80u && (st & 0x0Fu) == 9u)
+            continue;
         switch (st & 0xF0u) {
         case 0x90u:                      /* a note on at 0 is a note off; scale lock as for the keys */
             if (d2) {
@@ -286,6 +325,17 @@ static void midi_in(void)                /* audio interrupt: the packets that ca
 }
 
 static float gain_now;                   /* glides to MASTER: no step at a block's edge */
+
+/* the output's ceiling: as it was up to 0.7, then bending smoothly to 1 (a drum stroke over a loud chant rounds off
+ * instead of clipping) */
+static inline float soft_knee(float x)
+{
+    float a = fm_fabsf(x);
+    if (a <= 0.7f)
+        return x;
+    a = 0.7f + 0.3f * fm_tanhf((a - 0.7f) * (1.0f / 0.3f));
+    return x < 0.0f ? -a : a;
+}
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     static float bl[APP_BLOCK], br[APP_BLOCK];
@@ -307,8 +357,18 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     midi_in();
     apply_params();
     monk_synth_process(&eng, bl, br, n);
+    {                                    /* the ceremony's percussion: it starts with PLAY, and closes with a cadence */
+        uint32_t pat = applied[P_PATTERN];
+        int want = drone_run && pat != 0u;
+        if (want && !sq.run)
+            sq_start();
+        else if (!want && sq.run && !sq.stopping)
+            sq_stop();
+        ritual_render(bl, br, n, pat, tempo_bpm(applied[P_TEMPO]), unit(P_ROLL),
+                      unit(P_PERC) * unit(P_PERC) * 0.5f, on_speaker);
+    }
     for (i = 0; i < n; i++) {
-        float l = fm_clampf(bl[i], -1.0f, 1.0f), r = fm_clampf(br[i], -1.0f, 1.0f);
+        float l = soft_knee(bl[i]), r = soft_knee(br[i]);
         float a = fm_fabsf(l) > fm_fabsf(r) ? fm_fabsf(l) : fm_fabsf(r);
         if (a > peak)
             peak = a;
@@ -364,19 +424,31 @@ static void params_to_engine(void)
         prm[i] = set.p[i];
 }
 
+/* an earlier version's settings (bodhi 0.1's or 0.2's): its knobs, and what it didn't have from its preset */
+static void settings_carry(const uint8_t *p, uint32_t np, int8_t octave, uint8_t preset, uint8_t page)
+{
+    uint32_t i;
+    preset_load(preset < NPRESET ? preset : 0u);
+    for (i = 0; i < np; i++)
+        set.p[i] = p[i];
+    set.magic = SET_MAGIC;
+    set.octave = octave;
+    set.page = page;
+}
+
 static void settings_load(void)          /* the saved settings, or the defaults when there are none or they are wrong */
 {
-    static settings1_t s1;
+    static union {
+        settings1_t s1;
+        settings2_t s2;
+    } old;
     int n = plat_store_load(OBJ_SETTINGS, &set, sizeof set);
-    if (n == (int)sizeof s1 && set.magic == SET_MAGIC1) {   /* bodhi 0.1's: its knobs, and the preset's scale and drone */
-        uint32_t i;
-        memcpy(&s1, &set, sizeof s1);
-        preset_load(s1.preset < NPRESET ? s1.preset : 0u);
-        for (i = 0; i < NP1; i++)
-            set.p[i] = s1.p[i];
-        set.magic = SET_MAGIC;
-        set.octave = s1.octave;
-        set.page = s1.page;
+    if (n == (int)sizeof old.s1 && set.magic == SET_MAGIC1) {
+        memcpy(&old.s1, &set, sizeof old.s1);
+        settings_carry(old.s1.p, NP1, old.s1.octave, old.s1.preset, old.s1.page);
+    } else if (n == (int)sizeof old.s2 && set.magic == SET_MAGIC2) {
+        memcpy(&old.s2, &set, sizeof old.s2);
+        settings_carry(old.s2.p, NP2, old.s2.octave, old.s2.preset, old.s2.page);
     } else if (n != (int)sizeof set) {
         set.magic = 0;
     }
@@ -468,6 +540,8 @@ static void value_text(uint32_t p, char *t)  /* a parameter's value as shown: 0.
     if (PD[p].names) {
         t[0] = 0;
         text_cat(t, PD[p].names[set.p[p] <= PD[p].max ? set.p[p] : 0u]);
+    } else if (p == P_TEMPO) {           /* beats a minute */
+        int_text((int32_t)(tempo_bpm(set.p[p]) + 0.5f), t);
     } else if (p == P_UNISON)
         int_text(set.p[p], t);
     else
@@ -561,6 +635,7 @@ static void page_show(uint32_t pg)
 
 static void input(void)
 {
+    on_speaker = (uint8_t)(plat_headphones() == 0);   /* (-1, not read yet: as with headphones) */
     uint32_t keys, btn = plat_buttons(), k;
     int32_t e;
     touch_poll();                            /* the sensed keys' presses, velocities and pressure */
@@ -626,12 +701,12 @@ static void input(void)
             }
         } else {
             ui.play_at = 0;
-            if (set.p[P_DRONE] == 0u) {
-                app_say("DRONE", "IS OFF (ARP)");
+            if (set.p[P_DRONE] == 0u && set.p[P_PATTERN] == 0u) {
+                app_say("NO DRONE", "OR RITUAL SET");
             } else {
                 drone_run = (uint8_t)!drone_run;
                 drone_req = 1;
-                app_say("DRONE", drone_run ? "ON" : "OFF");
+                app_say("CEREMONY", drone_run ? "ON" : "OFF");
             }
         }
     }
@@ -655,7 +730,7 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     plat_glow(1);                            /* the unlit buttons glow, readable in the dark */
-    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u) | (drone_run && set.p[P_DRONE] ? 1u << B_PLAY : 0u) |
+    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u) | (drone_run && (set.p[P_DRONE] || set.p[P_PATTERN]) ? 1u << B_PLAY : 0u) |
                   1u << PAGE[set.page].button, keys);
 }
 
@@ -778,6 +853,18 @@ int app_expect(const char *what, int *got)
         *got = (int)(ui_level * 1000.0f);
     else if (!strcmp(what, "engine_vowel")) /* the vowel the engine glides to (knob + pressure), in thousandths */
         *got = (int)(ui_vowel * 1000.0f);
+    else if (!strcmp(what, "speaker"))      /* the drum voiced for the speaker */
+        *got = on_speaker;
+    else if (!strcmp(what, "ritual"))       /* the percussion plays */
+        *got = sq.run;
+    else if (!strcmp(what, "hits"))         /* strokes so far: the drum's, the cymbals' and the bell's */
+        *got = (int)(ui_hit_nga + ui_hit_sil + ui_hit_bell);
+    else if (!strcmp(what, "hits_nga"))
+        *got = (int)ui_hit_nga;
+    else if (!strcmp(what, "hits_sil"))
+        *got = (int)ui_hit_sil;
+    else if (!strcmp(what, "hits_bell"))
+        *got = (int)ui_hit_bell;
     else if (!strcmp(what, "drone_voices")) /* the drone's voices singing, as the render applied it */
         *got = eng.drone_count;
     else if (!strcmp(what, "drone_note"))   /* the drone's root, a MIDI note (rounded) */
