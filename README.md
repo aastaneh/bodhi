@@ -7,6 +7,8 @@ Delay Lama. The firmware is built on [fm1-base](https://github.com/charlesvestal
 
 ![bodhi singing over the drone, with MONASTARY's ritual page](app/docs/img/demo-poster.png)
 
+https://github.com/user-attachments/assets/1b5fe98e-dc3b-408c-acce-bddd9bb90850
+
 **Status: early development.** It runs on the FM-1 and passes its tests in the simulator.
 
 **Install it from [The Firmware Hub](https://thefirmwarehub.com/#fw-bodhifm1)** in Chrome or Edge: connect the FM-1,
