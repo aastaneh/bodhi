@@ -10,7 +10,8 @@ notes. Press a key harder and the vowel opens.
 
 ## 1. Install
 
-See the repository's README: install with `fm1_install.py --classic`, and what bodhi does with other
+Install BODHI from [The Firmware Hub](https://thefirmwarehub.com/#fw-bodhifm1) in Chrome or Edge: Connect FM-1,
+then Install on its card. The repository's README has the command-line install and what BODHI does with other
 firmwares' saved data. To go back, install another firmware from The Firmware Hub, or M-VAVE's official firmware
 with their updater.
 

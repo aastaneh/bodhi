@@ -9,6 +9,9 @@ Delay Lama. The firmware is built on [fm1-base](https://github.com/charlesvestal
 
 **Status: early development.** It runs on the FM-1 and passes its tests in the simulator.
 
+**Install it from [The Firmware Hub](https://thefirmwarehub.com/#fw-bodhifm1)** in Chrome or Edge: connect the FM-1,
+then press Install on bodhi's card.
+
 - One voice, last note wins, with glide. Key velocity and **key pressure**: pressure opens the vowel.
 - Up to 4 unison monks with detune and head spread, vibrato, breath, an ADSR envelope, and the stereo echo.
 - MonkSynth's six factory presets.
@@ -39,9 +42,13 @@ needs Python 3 with Pillow.
 
 ## Install on an FM-1
 
-Back up your FM-1 first. Releases are on the [releases page](https://github.com/aastaneh/bodhi/releases).
+Back up your FM-1 first.
 
-From a computer, with Python 3 and fm1-base's MIDI tools (`cd base && uv sync --frozen --group device`):
+The easiest way is [The Firmware Hub](https://thefirmwarehub.com/#fw-bodhifm1): open it in Chrome or Edge, press
+Connect FM-1, then Install on bodhi's card. Nothing to download.
+
+Or install a release from the [releases page](https://github.com/aastaneh/bodhi/releases) from the command line,
+with Python 3 and fm1-base's MIDI tools (`cd base && uv sync --frozen --group device`):
 
     base/.venv/bin/python base/tools/fm1_install.py --classic bodhi-X.Y.fwsc
 

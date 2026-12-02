@@ -23,7 +23,7 @@ credits = "Built on fm1-base and felucca-bsp (MPL-2.0); the voice is MonkSynth's
 author = "Amin Astaneh"
 description = "A monophonic chanting-monk voice for the M-VAVE FM-1: formant-wave-function (FOF) singing from MonkSynth, played from the keys with key pressure opening the vowel, with glide, vibrato, unison and a stereo echo."
 tags = ["synth"]
-install = "https://github.com/aastaneh/bodhi#install-on-an-fm-1"   # not the published page yet: fm1-base's web installer
-# uses the fast install, which stalls over Felucca (see README); base/tools/publish_site.sh app X.Y once that is fixed
+install = "https://thefirmwarehub.com/#fw-bodhifm1"   # The Firmware Hub (classic install). Not fm1-base's web installer yet: its fast install
+# stalls over Felucca (see README); base/tools/publish_site.sh app X.Y once that is fixed
 site = "https://github.com/aastaneh/bodhi"
 screenshot = "app/docs/img/screen-playing.png"
