@@ -355,8 +355,9 @@ static void draw_scene(void)
     uint32_t drone = dv < 0.02f ? 0u : eng.drone_count == 1 || (eng.drone_count == 0 && set.p[P_DRONE] == 1u) ? 1u : 2u,
              hum = 0u;
     float dl = (float)set.p[P_DLEVEL] / 127.0f * dv;
-    /* the mouth sings with the played voice alone (the drone's monks hum behind him) */
-    int32_t open = (int32_t)(fm_sqrtf(level > 1.0f ? 1.0f : level) * 22.0f * lead), mw = 22 - (int32_t)(vow * 12.0f);
+    /* the mouth sings with the played voice alone (the drone's monks hum behind him); the vowel shapes it,
+     * rounded and narrow at 0 ("oo"), spread wide at 1 ("ee") */
+    int32_t open = (int32_t)(fm_sqrtf(level > 1.0f ? 1.0f : level) * 22.0f * lead), mw = 10 + (int32_t)(vow * 12.0f);
     if (!sc.ready)
         scene_init();
     /* the glow: the sound, held longer the more it echoes */
