@@ -259,6 +259,8 @@ static struct {
     /* a roll: strokes left, the gap to the next, how it shrinks, the level */
     uint32_t roll_n;
     float roll_gap, roll_v;
+    uint8_t started;                     /* it has played since power-on */
+    uint8_t soft;                        /* the first cycle after power-on: it opens softly */
 } sq;
 
 static float rt_human(void) { return 1.0f + 0.1f * rt_noise(); }   /* a stroke's level, never quite the same */
@@ -269,6 +271,12 @@ static void sq_start(void)
     sq.stopping = 0;
     sq.beat = 0;
     sq.to_beat = 0.0f;                   /* the first beat now */
+    if (!sq.started) {                   /* power-on: no clash out of nothing; the drone swells (~2 s), then the
+                                          * ritual comes in softly */
+        sq.started = 1;
+        sq.soft = 1;
+        sq.to_beat = 3.0f * RT_FS;
+    }
     sq.to_extra = -1.0f;
     sq.roll_n = 0;
 }
@@ -290,6 +298,20 @@ static void sq_beat(uint32_t pattern, float beat_len, float roll)
         sq.run = sq.stopping = 0;
         sq.roll_n = 0;
         sq.to_extra = -1.0f;
+        return;
+    }
+    if (b == 0u && sq.soft) {            /* the first cycle after power-on: a swell of the cymbals, the drum softly */
+        sq.soft = 0;
+        if (pattern == PT_BELL)
+            rt_bell(0.35f * h);
+        else
+            rt_sil(0.35f * h, 1);
+        rt_nga(0.35f * h);
+        if (pattern == PT_HEART) {
+            sq.to_extra = beat_len * 0.38f;
+            sq.extra = 1;
+            sq.extra_v = 0.25f * h;
+        }
         return;
     }
     if (b == 0u && pattern != PT_BELL) { /* a cycle opens with a cadence */

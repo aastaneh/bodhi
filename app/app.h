@@ -30,6 +30,9 @@ void app_frame(void);                    /* the UI: input and a redraw, about 60
 void app_input_only(void);               /* between frames: input only */
 void app_say(const char *a, const char *b);   /* a short message on the screen and to a screen reader */
 
+#define APP_SPLASH                       /* the boot screen: बोधि, BODHI, a lotus on water (splash_img.h) */
+void app_splash(void);
+
 /* the host simulator's checks (host/plat_host.c "expect") */
 #define APP_HOST_EXPECT
 int app_expect(const char *what, int *got);

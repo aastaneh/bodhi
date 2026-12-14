@@ -36,6 +36,7 @@ How to play it: [app/docs/MANUAL.md](app/docs/MANUAL.md).
 | `app/dsp/monk/` | MonkSynth's DSP (MIT), adapted to the FM-1's memory and maths: [PORTING.md](app/dsp/monk/PORTING.md) |
 | `base/` | fm1-base, a git submodule (with felucca-bsp in `base/bsp/`) |
 | `build.sh`, `tests/run_tests.sh` | build and test |
+| `tools/splash.py` | draws the boot screen (बोधि, BODHI, the lotus) into `app/splash_img.h`: run it after changing it (Pillow with raqm, Noto Serif Devanagari) |
 
 ## Build
 

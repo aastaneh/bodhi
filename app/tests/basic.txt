@@ -1,6 +1,8 @@
 # bodhi in the host simulator: ./build.sh --host, then
 #   app/build/host/bodhi_host app/tests/basic.txt app/build/host
 wait 600
+# the boot screen: बोधि, BODHI and the lotus, every pixel drawn
+expect splash_lit.0.240 >50000
 expect preset 0
 expect unison 1
 shot boot.png

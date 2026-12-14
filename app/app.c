@@ -769,6 +769,25 @@ void app_input_only(void) { input(); }
 /* ---- drawing ---- */
 #include "scene.c"                       /* the monk area: the sky, the aura, the choir, each preset's monk */
 
+/* the boot screen: drawn by tools/splash.py (the Devanagari shaped there), 256 colours; sent a band of rows at a time
+ * through the canvas */
+#include "splash_img.h"
+void app_splash(void)
+{
+    uint16_t pal[256];
+    uint32_t i, y0, band = 40u, x;
+    for (i = 0; i < 256u; i++)
+        pal[i] = swap16(RGB(SPLASH_PAL[i][0], SPLASH_PAL[i][1], SPLASH_PAL[i][2]));
+    for (y0 = 0; y0 < 240u; y0 += band) {
+        cv_begin(240, band, 0);
+        for (i = 0; i < band * 240u; i++) {
+            x = SPLASH_PX[y0 * 240u + i];
+            cv_px[i] = pal[x];
+        }
+        cv_blit(0, y0);
+    }
+}
+
 static void draw(void)
 {
     char t[24];

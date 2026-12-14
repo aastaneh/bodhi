@@ -1,9 +1,12 @@
 # bodhi 0.3: the ritual percussion, in the host simulator
 #   app/build/host/bodhi_host app/tests/ritual.txt app/build/host
 wait 600
-# RABTEN: the CADENCE pattern plays with the ceremony from the start; a cycle opens with a clash and the drum
+# RABTEN: the CADENCE pattern plays with the ceremony from the start, but at power-on it waits for the drone to
+# swell, then comes in softly
 expect pattern 1
 expect ritual 1
+expect hits 0
+wait 3000
 expect hits_nga >0
 expect hits_sil >0
 # the RITUAL page (REC)
