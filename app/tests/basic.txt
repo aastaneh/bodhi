@@ -1,6 +1,11 @@
 # bodhi in the host simulator: ./build.sh --host, then
 #   app/build/host/bodhi_host app/tests/basic.txt app/build/host
+wav boot.wav
 wait 600
+wavstop
+# power-on: silent while fm1-base hasn't read MASTER yet (it starts at half)
+expect peak_db_max -120
+wait 200
 # the boot screen: बोधि, BODHI and the lotus, every pixel drawn
 expect splash_lit.0.240 >50000
 expect preset 0

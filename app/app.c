@@ -328,6 +328,8 @@ static float gain_now;                   /* glides to MASTER: no step at a block
 
 /* the output's ceiling: as it was up to 0.7, then bending smoothly to 1 (a drum stroke over a loud chant rounds off
  * instead of clipping) */
+#define BOOT_MUTE 30870u                 /* 0.7 s at 44.1 kHz */
+#define BOOT_FADE 4410u                  /* 0.1 s */
 static inline float soft_knee(float x)
 {
     float a = fm_fabsf(x);
@@ -340,6 +342,14 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     static float bl[APP_BLOCK], br[APP_BLOCK];
     float gain = (float)master_q12 / 4096.0f * 8300000.0f;   /* MASTER, read once a block; full scale ~2^23 */
+    /* power-on: fm1-base starts the audio with MASTER at half, and reads the knob only once its main loop runs (~0.45 s
+     * later: its waits and Bluetooth's start), so what plays before that is heard whatever MASTER says. Silent for the
+     * first 0.7 s, then faded in over 0.1 s (the drone is still swelling; the ritual comes in at 3 s) */
+    static uint32_t boot_frames;
+    if (boot_frames < BOOT_MUTE + BOOT_FADE) {
+        gain *= boot_frames < BOOT_MUTE ? 0.0f : (float)(boot_frames - BOOT_MUTE) / (float)BOOT_FADE;
+        boot_frames += n;
+    }
     float peak = 0.0f;
     uint32_t i;
     if (n > APP_BLOCK)
