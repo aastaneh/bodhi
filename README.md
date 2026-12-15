@@ -26,7 +26,8 @@ then press Install on bodhi's card.
 - MIDI in over USB and TRS (pitch bend moves the vowel, as in Delay Lama), and MIDI out over USB. USB audio.
 - Works with the FM-1 screen reader.
 
-How to play it: [app/docs/MANUAL.md](app/docs/MANUAL.md).
+How to play it: [app/docs/MANUAL.md](app/docs/MANUAL.md). How a release is tested on an FM-1, installing it and leaving it again:
+[tests/HARDWARE.md](tests/HARDWARE.md).
 
 ## Layout
 
