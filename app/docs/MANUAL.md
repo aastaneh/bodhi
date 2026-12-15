@@ -160,7 +160,8 @@ Notes on **channel 10** play the ritual's instruments, by the General MIDI drum 
 41 and 43 the nga; 49, 52, 55 and 57 a clash of the silnyen; 51 and 59 a soft stroke of the silnyen; 53, 80 and 81
 the drilbu.
 
-Over USB, the FM-1 is also an audio device: a computer can record BODHI.
+Over USB, the FM-1 is also an audio device: a computer can record BODHI. It is not a speaker for the computer:
+plugging it in never sends the computer's sound to it.
 
 ## 6. The screen reader
 

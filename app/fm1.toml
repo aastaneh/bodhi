@@ -15,6 +15,8 @@ words = "words.tsv"
 ble = false
 companion = true               # the saved settings as a file for a page (app.h APP_FILE_OBJS)
 headphones = true              # the jack read (plat_headphones): on the speaker the drum is voiced for it (ritual.c)
+usb_audio_out = false          # not a speaker for the computer: plugged in, it must never become the default output
+                               # (Linux ranks USB outputs above the built-in speaker); recording bodhi stays (usb_audio_in)
 # the site (tools/make_site.py, tools/publish_site.sh)
 tagline = "the chanting monk, on the FM-1"
 repo = "https://github.com/aastaneh/bodhi"

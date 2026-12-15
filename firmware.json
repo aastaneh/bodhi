@@ -14,7 +14,7 @@
   "hardware": {
     "models": ["FM-1"],
     "flash": ["856014", "B36014"],
-    "features": ["usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader", "companion"]
+    "features": ["usb-audio-in", "velocity", "pressure", "screen-reader", "companion"]
   },
   "credits": "Built on fm1-base and felucca-bsp (MPL-2.0); the voice is MonkSynth's DSP by Jonathan Taylor (MIT), after AudioNerdz's Delay Lama."
 }
