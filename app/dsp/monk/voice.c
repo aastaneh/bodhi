@@ -135,21 +135,32 @@ static float next_rand(MonkVoice *v) {
     return (float)((v->rng_state >> 16) & 0x7FFF) / 32768.0f;
 }
 
+/* FM-1 port: the envelope and glide rates depend only on parameters and the
+ * sample rate, so keep their per-sample steps ready for the render loop. */
+static void voice_env_steps(MonkVoice *v) {
+    v->env_attack_rate = 1.0f / (monk_fmaxf(v->env_attack, ENV_ANTICLICK) * v->sample_rate);
+    v->env_decay_step = v->env_decay > 0.0f
+                            ? (1.0f / (v->env_decay * v->sample_rate)) * (1.0f - v->env_sustain)
+                            : (1.0f - v->env_sustain);
+    v->env_release_rate = 1.0f / (monk_fmaxf(v->env_release, ENV_ANTICLICK) * v->sample_rate);
+}
+
+static void voice_glide_rate(MonkVoice *v) {
+    v->glide_rate = 12.0f / ((v->glide_param + 0.01f) * v->sample_rate);
+}
+
 /* Advance the ADSR envelope by one sample. Returns the current level. */
 static float env_tick(MonkVoice *v) {
-    float rate;
     switch (v->env_stage) {
     case ENV_ATTACK:
-        rate = 1.0f / (monk_fmaxf(v->env_attack, ENV_ANTICLICK) * v->sample_rate);
-        v->env_level += rate;
+        v->env_level += v->env_attack_rate;
         if (v->env_level >= 1.0f) {
             v->env_level = 1.0f;
             v->env_stage = v->env_decay > 0.0f ? ENV_DECAY : ENV_SUSTAIN;
         }
         break;
     case ENV_DECAY:
-        rate = v->env_decay > 0.0f ? 1.0f / (v->env_decay * v->sample_rate) : 1.0f;
-        v->env_level -= rate * (1.0f - v->env_sustain);
+        v->env_level -= v->env_decay_step;
         if (v->env_level <= v->env_sustain) {
             v->env_level = v->env_sustain;
             v->env_stage = ENV_SUSTAIN;
@@ -158,8 +169,7 @@ static float env_tick(MonkVoice *v) {
     case ENV_SUSTAIN:
         break;
     case ENV_RELEASE:
-        rate = 1.0f / (monk_fmaxf(v->env_release, ENV_ANTICLICK) * v->sample_rate);
-        v->env_level -= rate;
+        v->env_level -= v->env_release_rate;
         if (v->env_level <= 0.0f) {
             v->env_level = 0.0f;
             v->env_stage = ENV_IDLE;
@@ -242,7 +252,7 @@ static void apply_portamento(MonkVoice *v) {
     } else if (v->glide_param > 0.001f) {
         /* MIDI: per-sample constant-rate slew */
         float diff = v->target_pitch - v->current_pitch;
-        float rate = 12.0f / ((v->glide_param + 0.01f) * v->sample_rate);
+        float rate = v->glide_rate;
         if (diff > 0.2f)
             v->current_pitch += rate;
         else if (diff < -0.2f)
@@ -265,7 +275,7 @@ static float compute_vibrato(MonkVoice *v) {
     /* Rate parameter scales the LFO speed: 0.5 = default,
      * 0 = ~1/4 speed, 1 = ~4x speed. Exponential mapping for musical feel. */
     float rate = (v->vibrato_depth * 0.2f + 1.0f) * v->random_jitter * v->vib_rate_scale;
-    v->vibrato_phase += rate / v->sr_per_vib_tbl;
+    v->vibrato_phase += rate * v->vib_tbl_inv;
 
     if (!(v->vibrato_phase < (float)MONK_SINE_TBL_SIZE)) {
         /* Wrap in one step; a while loop would never finish on inf. */
@@ -280,7 +290,7 @@ static float compute_vibrato(MonkVoice *v) {
         v->random_jitter = next_rand(v) * 2.0f + 5.0f;
     }
 
-    int idx = (int)v->vibrato_phase % MONK_SINE_TBL_SIZE;
+    int idx = (int)v->vibrato_phase & (MONK_SINE_TBL_SIZE - 1);
     return (v->vibrato_depth + 0.2f) * monk_tables.sine_tbl[idx];
 }
 
@@ -340,9 +350,20 @@ static void overlap_add(MonkVoice *v) {
     v->overlap_write_pos = (v->overlap_write_pos + v->overlap_offset) & MONK_OVERLAP_MASK;
     uint32_t start = v->overlap_write_pos;
     uint32_t n = monk_tables.grain_len;
+    uint32_t first = MONK_OVERLAP_BUF_SIZE - start;
+    uint32_t i = 0;
 
-    for (uint32_t i = 0; i < n; i++)
-        v->overlap_buf[(start + i) & MONK_OVERLAP_MASK] += v->grain[i];
+    if (first > n)
+        first = n;
+    for (; i < first; i++)
+        v->overlap_buf[start + i] += v->grain[i];
+    for (; i < n; i++)
+        v->overlap_buf[i - first] += v->grain[i];
+
+    /* how many samples from the start of this block still need reading */
+    uint32_t pending = ((start - v->overlap_read_pos) & MONK_OVERLAP_MASK) + n;
+    if (pending > v->overlap_pending)
+        v->overlap_pending = pending;
 }
 
 /* ---- Public API ---- */
@@ -375,7 +396,10 @@ static void build_tables(float sample_rate, int full) {
 static void voice_rate(MonkVoice *v, float sample_rate) {
     v->sample_rate = sample_rate;
     v->sr_per_vib_tbl = sample_rate / (float)MONK_SINE_TBL_SIZE;
+    v->vib_tbl_inv = 1.0f / v->sr_per_vib_tbl;
     v->period_idx = -1;
+    voice_glide_rate(v);
+    voice_env_steps(v);
 }
 
 void monk_voice_init(MonkVoice *v, float sample_rate) {
@@ -405,6 +429,7 @@ void monk_voice_init(MonkVoice *v, float sample_rate) {
     v->env_decay = 0.0f;
     v->env_sustain = 1.0f;
     v->env_release = 0.0f;
+    voice_env_steps(v);
 
     build_tables(sample_rate, 0);
 }
@@ -431,6 +456,7 @@ void monk_voice_reset(MonkVoice *v) {
     v->overlap_write_pos = 0;
     v->overlap_read_pos = 0;
     v->overlap_offset = 0;
+    v->overlap_pending = 0;
     v->grain_dirty = true;
 }
 
@@ -523,7 +549,10 @@ void monk_voice_set_voice(MonkVoice *v, float voice) {
     v->current_voice = clampf(voice, 0.0f, 1.0f);
 }
 
-void monk_voice_set_glide(MonkVoice *v, float glide) { v->glide_param = clampf(glide, 0.0f, 1.0f); }
+void monk_voice_set_glide(MonkVoice *v, float glide) {
+    v->glide_param = clampf(glide, 0.0f, 1.0f);
+    voice_glide_rate(v);
+}
 
 void monk_voice_set_vibrato(MonkVoice *v, float depth) {
     v->vibrato_depth = clampf(depth, 0.0f, 1.0f);
@@ -542,12 +571,22 @@ void monk_voice_set_aspiration(MonkVoice *v, float amp) {
     v->aspiration_amp = clampf(amp, 0.0f, 1.0f);
 }
 
-void monk_voice_set_attack(MonkVoice *v, float seconds) { v->env_attack = seconds; }
-void monk_voice_set_decay(MonkVoice *v, float seconds) { v->env_decay = seconds; }
+void monk_voice_set_attack(MonkVoice *v, float seconds) {
+    v->env_attack = seconds;
+    voice_env_steps(v);
+}
+void monk_voice_set_decay(MonkVoice *v, float seconds) {
+    v->env_decay = seconds;
+    voice_env_steps(v);
+}
 void monk_voice_set_sustain(MonkVoice *v, float level) {
     v->env_sustain = clampf(level, 0.0f, 1.0f);
+    voice_env_steps(v);
 }
-void monk_voice_set_release(MonkVoice *v, float seconds) { v->env_release = seconds; }
+void monk_voice_set_release(MonkVoice *v, float seconds) {
+    v->env_release = seconds;
+    voice_env_steps(v);
+}
 
 /* Pitch-dependent amplitude compensation. Higher pitches produce shorter
  * grain periods with fewer overlapping grains, so they'd be quieter without
@@ -560,11 +599,16 @@ float monk_voice_amplitude(const MonkVoice *v) {
 void monk_voice_process(MonkVoice *v, float *output, uint32_t n) {
     bool has_envelope = v->env_attack > 0.0f || v->env_decay > 0.0f || v->env_sustain < 1.0f ||
                         v->env_release > 0.0f || v->env_stage == ENV_RELEASE;
+    bool synth_active = v->active || v->env_stage == ENV_RELEASE;
+
+    if (!synth_active && v->overlap_pending == 0 &&
+        (!has_envelope || v->env_stage == ENV_SUSTAIN || v->env_stage == ENV_IDLE))
+        return;
 
     /* Pass 1: synthesis — trigger grains into the overlap buffer.
      * Runs while voice is active OR during envelope release. */
-    for (uint32_t i = 0; i < n; i++) {
-        if (v->active || v->env_stage == ENV_RELEASE) {
+    if (synth_active) {
+        for (uint32_t i = 0; i < n; i++) {
             apply_portamento(v);
 
             float vib = compute_vibrato(v);
@@ -580,23 +624,46 @@ void monk_voice_process(MonkVoice *v, float *output, uint32_t n) {
                 overlap_add(v);
                 v->overlap_offset = 0;
             }
+            v->overlap_offset++;
         }
-        v->overlap_offset++;
+    } else {
+        v->overlap_offset += n;
     }
 
-    /* Pass 2: read from the overlap buffer, apply envelope */
-    v->overlap_read_pos &= MONK_OVERLAP_MASK;
+    /* Pass 2: read from the overlap buffer, apply envelope. The envelope
+     * still advances through the whole block even when the overlap buffer
+     * has already drained: samples with no grain are zero, but env_tick
+     * moves the shared envelope state. */
+    uint32_t read = v->overlap_read_pos & MONK_OVERLAP_MASK;
+    uint32_t m = v->overlap_pending < n ? v->overlap_pending : n;
+    if (m > 0) {
+        uint32_t first = MONK_OVERLAP_BUF_SIZE - read;
+        uint32_t i = 0;
 
-    for (uint32_t i = 0; i < n; i++) {
-        float sample = v->overlap_buf[v->overlap_read_pos];
-        v->overlap_buf[v->overlap_read_pos] = 0.0f;
-        v->overlap_read_pos = (v->overlap_read_pos + 1) & MONK_OVERLAP_MASK;
-
-        if (has_envelope)
-            sample *= env_tick(v);
-
-        output[i] += sample;
+        if (first > m)
+            first = m;
+        for (; i < first; i++) {
+            float sample = v->overlap_buf[read + i];
+            v->overlap_buf[read + i] = 0.0f;
+            if (has_envelope)
+                sample *= (v->env_stage == ENV_SUSTAIN || v->env_stage == ENV_IDLE) ? v->env_level
+                                                                                    : env_tick(v);
+            output[i] += sample;
+        }
+        for (; i < m; i++) {
+            float sample = v->overlap_buf[i - first];
+            v->overlap_buf[i - first] = 0.0f;
+            if (has_envelope)
+                sample *= (v->env_stage == ENV_SUSTAIN || v->env_stage == ENV_IDLE) ? v->env_level
+                                                                                    : env_tick(v);
+            output[i] += sample;
+        }
+        v->overlap_pending -= m;
     }
+    if (m < n && has_envelope && v->env_stage != ENV_SUSTAIN && v->env_stage != ENV_IDLE)
+        for (uint32_t j = m; j < n; j++)
+            (void)env_tick(v);
+    v->overlap_read_pos = (read + n) & MONK_OVERLAP_MASK;
 }
 
 /* ---- Pitch utilities ---- */

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 the bodhi authors */
 /* bodhi's ritual percussion: three instruments of a Tibetan monastery's ensemble, synthesized, and the gestures they
- * play, kept sparse so the monks stay in front. Part of app.c's unity build (included after the engine).
+ * play, kept sparse so the monks stay in front. Separate -O2 unit (fm1.toml o2), in the audio path; app.c includes
+ * ritual.h.
  *
  *   NGA       the large double-headed frame drum, struck with a curved stick: six membrane modes around ~70 Hz, a
  *             thump that drops in pitch, the stick's thock on the hide, and a gentle saturation that gives the boom
@@ -18,6 +19,8 @@
  * (a clash with the drum) and accelerating rolls that close a cycle, the drum follows, the bell marks a cycle's start
  * (after the monasteries' practice: Ellingson, The Mandala of Sound; the yang-yig's drum and cymbal marks). */
 
+#include "fastmath.h"
+#include "ritual.h"
 #define RT_FS 44100.0f
 
 typedef struct {
@@ -73,6 +76,7 @@ static struct {
     float sub_lp;                            /* the speaker's drum: what's below ~120 Hz, taken out */
     uint32_t rng;
     uint8_t ready;
+    uint8_t active;                      /* an instrument or excitation still has energy */
 } rt;
 
 static float rt_noise(void)              /* white, -1..1 */
@@ -100,13 +104,14 @@ static void rt_init(void)
     rt.nga_x = rt.sil_x = rt.bell_x = 0;
     rt.thump_amp = rt.hiss = rt.slap = 0.0f;
     rt.rng = 0x9E3779B9u;
+    rt.active = 0;
     rt.ready = 1;
 }
 
 /* the strokes (render): v 0..1 */
-static volatile uint32_t ui_hit_nga, ui_hit_sil, ui_hit_bell;   /* counts: the scene's rings and flashes */
-static volatile float ui_hit_v;
-static void rt_nga(float v)
+volatile uint32_t ui_hit_nga, ui_hit_sil, ui_hit_bell;   /* counts: the scene's rings and flashes */
+volatile float ui_hit_v;
+void rt_nga(float v)
 {
     rt.nga_x = 132u;                     /* ~3 ms: a felt-padded stick's contact */
     rt.nga_v = v * (1.6f / 132.0f);      /* a push of about 1 in all (the low modes add the whole push up) */
@@ -114,10 +119,11 @@ static void rt_nga(float v)
     rt.thump_hz = 72.0f * 1.5f;
     rt.thump_amp = v * 0.17f;
     rt.slap = v * 0.12f;
+    rt.active = 1;
     ui_hit_v = v;
     ui_hit_nga++;
 }
-static void rt_sil(float v, int soft)    /* soft: the plates brought together slowly, a swell */
+void rt_sil(float v, int soft)    /* soft: the plates brought together slowly, a swell */
 {
     rt.sil_x = soft ? 1764u : 441u;      /* 40 ms or 10 ms of contact */
     rt.sil_v = soft ? v * (0.5f / 42.0f) : v * (1.0f / 21.0f);   /* noise: its sum grows as the square root of its length */
@@ -126,13 +132,15 @@ static void rt_sil(float v, int soft)    /* soft: the plates brought together sl
     rt.wash_in = soft ? v * 0.6f : v;
     rt.wash_att = soft ? 0.0004f : 0.5f;   /* soft: the wash swells over ~60 ms */
     rt.metal = soft ? v * 0.3f : v;
+    rt.active = 1;
     ui_hit_v = v;
     ui_hit_sil++;
 }
-static void rt_bell(float v)
+void rt_bell(float v)
 {
     rt.bell_x = 22u;                     /* the clapper: half a millisecond */
     rt.bell_v = v * (1.0f / 22.0f);
+    rt.active = 1;
     ui_hit_v = v;
     ui_hit_bell++;
 }
@@ -145,6 +153,19 @@ static void rt_render(float *l, float *r, uint32_t n, float level, int speaker)
     const float drive = speaker ? 12.0f : 1.6f, makeup = speaker ? 10.0f : 1.7f, thock = speaker ? 5.0f : 1.0f;
     uint32_t i, m;
     const float thump_drop = 0.9985f, thump_dec = 0.99975f, hiss_dec = 0.9992f, slap_dec = 0.995f;
+    int nga_live = rt.nga_x != 0u || rt.thump_amp > 1e-4f || rt.slap > 1e-4f, sil_live = rt.sil_x != 0u,
+        bell_live = rt.bell_x != 0u;
+    if (!rt.active)
+        return;
+    for (m = 0; m < NGA_M; m++)
+        if (rt.nga[m].y1 != 0.0f || rt.nga[m].y2 != 0.0f)
+            nga_live = 1;
+    for (m = 0; m < SIL_M; m++)
+        if (rt.sil[m].y1 != 0.0f || rt.sil[m].y2 != 0.0f)
+            sil_live = 1;
+    for (m = 0; m < BELL_M; m++)
+        if (rt.bell[m].y1 != 0.0f || rt.bell[m].y2 != 0.0f)
+            bell_live = 1;
     for (i = 0; i < n; i++) {
         float xn = 0.0f, xs = 0.0f, xb = 0.0f, drum = 0.0f, cym = 0.0f, bell = 0.0f, nz;
         if (rt.nga_x) {                  /* the stick: a raised half-sine of noise into the membrane */
@@ -159,31 +180,33 @@ static void rt_render(float *l, float *r, uint32_t n, float level, int speaker)
             rt.bell_x--;
             xb = rt.bell_v;
         }
-        for (m = 0; m < NGA_M; m++)
-            drum += rt_mode_tick(&rt.nga[m], xn);
-        if (rt.thump_amp > 1e-4f) {      /* the thump: it starts half again higher and settles in ~50 ms */
-            rt.thump_hz = 72.0f + (rt.thump_hz - 72.0f) * thump_drop;
-            rt.thump_ph += rt.thump_hz * (1.0f / RT_FS);
-            if (rt.thump_ph >= 1.0f)
-                rt.thump_ph -= 1.0f;
-            drum += fm_sin_turns(rt.thump_ph) * rt.thump_amp;
-            rt.thump_amp *= thump_dec;
-        }
         nz = rt_noise();
-        if (rt.slap > 1e-4f) {           /* the stick on the hide: a thock, noise in ~300 Hz to ~2 kHz */
-            rt.lp += 0.25f * (nz - rt.lp);
-            rt.slap_hp += 0.043f * (rt.lp - rt.slap_hp);
-            drum += (rt.lp - rt.slap_hp) * rt.slap * thock;
-            rt.slap *= slap_dec;
-        }
-        if (drum != 0.0f) {              /* harmonics for small speakers; on the speaker, no sub */
-            drum = fm_tanhf(drum * drive) * (makeup / drive);
-            if (speaker) {
-                rt.sub_lp += 0.017f * (drum - rt.sub_lp);
-                drum -= rt.sub_lp;
+        if (nga_live) {
+            for (m = 0; m < NGA_M; m++)
+                drum += rt_mode_tick(&rt.nga[m], xn);
+            if (rt.thump_amp > 1e-4f) {  /* the thump: it starts half again higher and settles in ~50 ms */
+                rt.thump_hz = 72.0f + (rt.thump_hz - 72.0f) * thump_drop;
+                rt.thump_ph += rt.thump_hz * (1.0f / RT_FS);
+                if (rt.thump_ph >= 1.0f)
+                    rt.thump_ph -= 1.0f;
+                drum += fm_sin_turns(rt.thump_ph) * rt.thump_amp;
+                rt.thump_amp *= thump_dec;
+            }
+            if (rt.slap > 1e-4f) {       /* the stick on the hide: a thock, noise in ~300 Hz to ~2 kHz */
+                rt.lp += 0.25f * (nz - rt.lp);
+                rt.slap_hp += 0.043f * (rt.lp - rt.slap_hp);
+                drum += (rt.lp - rt.slap_hp) * rt.slap * thock;
+                rt.slap *= slap_dec;
+            }
+            if (drum != 0.0f) {          /* harmonics for small speakers; on the speaker, no sub */
+                drum = fm_tanhf(drum * drive) * (makeup / drive);
+                if (speaker) {
+                    rt.sub_lp += 0.017f * (drum - rt.sub_lp);
+                    drum -= rt.sub_lp;
+                }
             }
         }
-        if (xs != 0.0f || rt.sil[0].y1 != 0.0f) {
+        if (xs != 0.0f || sil_live) {
             for (m = 0; m < SIL_M; m++)
                 cym += rt_mode_tick(&rt.sil[m], xs);
         }
@@ -218,7 +241,7 @@ static void rt_render(float *l, float *r, uint32_t n, float level, int speaker)
             cym += (nz - rt.hiss_hp) * rt.hiss;
             rt.hiss *= hiss_dec;
         }
-        if (xb != 0.0f || rt.bell[0].y1 != 0.0f) {
+        if (xb != 0.0f || bell_live) {
             for (m = 0; m < BELL_M; m++)
                 bell += rt_mode_tick(&rt.bell[m], xb);
         }
@@ -238,6 +261,20 @@ static void rt_render(float *l, float *r, uint32_t n, float level, int speaker)
     for (m = 0; m < NGA_M; m++)
         if (fm_fabsf(rt.nga[m].y1) < 1e-7f && fm_fabsf(rt.nga[m].y2) < 1e-7f)
             rt.nga[m].y1 = rt.nga[m].y2 = 0.0f;
+
+    rt.active = 0;
+    if (rt.nga_x || rt.sil_x || rt.bell_x || rt.thump_amp > 1e-4f || rt.slap > 1e-4f ||
+        rt.hiss > 1e-4f || rt.wash_in > 1e-4f || rt.wash > 1e-4f || rt.metal > 1e-4f)
+        rt.active = 1;
+    for (m = 0; m < NGA_M && !rt.active; m++)
+        if (rt.nga[m].y1 != 0.0f || rt.nga[m].y2 != 0.0f)
+            rt.active = 1;
+    for (m = 0; m < SIL_M && !rt.active; m++)
+        if (rt.sil[m].y1 != 0.0f || rt.sil[m].y2 != 0.0f)
+            rt.active = 1;
+    for (m = 0; m < BELL_M && !rt.active; m++)
+        if (rt.bell[m].y1 != 0.0f || rt.bell[m].y2 != 0.0f)
+            rt.active = 1;
 }
 
 /* ------------------------------------------------------------------ the patterns --- */
@@ -265,7 +302,7 @@ static struct {
 
 static float rt_human(void) { return 1.0f + 0.1f * rt_noise(); }   /* a stroke's level, never quite the same */
 
-static void sq_start(void)
+void ritual_start(void)
 {
     sq.run = 1;
     sq.stopping = 0;
@@ -281,11 +318,14 @@ static void sq_start(void)
     sq.roll_n = 0;
 }
 
-static void sq_stop(void)                /* a cadence on the next beat, then quiet */
+void ritual_stop(void)                /* a cadence on the next beat, then quiet */
 {
     if (sq.run)
         sq.stopping = 1;
 }
+
+int ritual_run(void) { return sq.run; }
+int ritual_stopping(void) { return sq.stopping; }
 
 /* the strokes of one beat */
 static void sq_beat(uint32_t pattern, float beat_len, float roll)
@@ -366,7 +406,7 @@ static void sq_beat(uint32_t pattern, float beat_len, float roll)
 }
 
 /* the sequencer over n samples (render), then the instruments */
-static void ritual_render(float *l, float *r, uint32_t n, uint32_t pattern, float bpm, float roll, float level, int speaker)
+void ritual_render(float *l, float *r, uint32_t n, uint32_t pattern, float bpm, float roll, float level, int speaker)
 {
     float beat_len = 60.0f / bpm * RT_FS, left = (float)n;
     if (!rt.ready)

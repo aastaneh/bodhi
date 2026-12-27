@@ -93,46 +93,53 @@ static inline int16_t to_line(float x) {
     return (int16_t)(x < 0.0f ? x - 0.5f : x + 0.5f);
 }
 static inline uint32_t wrap_index(int32_t i) {
-    return (uint32_t)(i < 0 ? i + MONK_DELAY_LINE_SIZE : i);
+    return (uint32_t)i & (MONK_DELAY_LINE_SIZE - 1);
 }
-static inline uint32_t next_index(uint32_t i) { return i + 1 < MONK_DELAY_LINE_SIZE ? i + 1 : 0; }
+static inline uint32_t next_index(uint32_t i) { return (i + 1u) & (MONK_DELAY_LINE_SIZE - 1); }
 
 void monk_delay_process(MonkDelay *d, const float *mono_in, float *out_l, float *out_r,
                         uint32_t n) {
-    float coeff = d->smooth_coeff;
+    const float coeff = d->smooth_coeff;
+    const float target_l = d->target_delay_l, target_r = d->target_delay_r;
+    const float feedback = d->feedback, mix = d->mix;
+    float current_l = d->current_delay_l, current_r = d->current_delay_r;
+    uint32_t write_pos = d->write_pos;
 
     for (uint32_t i = 0; i < n; i++) {
         float input = mono_in[i];
 
         /* Smooth delay time toward target */
-        d->current_delay_l += coeff * (d->target_delay_l - d->current_delay_l);
-        d->current_delay_r += coeff * (d->target_delay_r - d->current_delay_r);
+        current_l += coeff * (target_l - current_l);
+        current_r += coeff * (target_r - current_r);
 
         /* Read with linear interpolation for fractional positions. Split
          * into integer and fraction before wrapping: adding the line size
          * to a tiny negative float can round to exactly the size, one past
          * the end. The delay is under the line's size, so the index is at
          * most one line below 0 (FM-1 port: a compare instead of %). */
-        float rd_l = (float)d->write_pos - d->current_delay_l;
+        float rd_l = (float)write_pos - current_l;
         int32_t il = (int32_t)monk_floorf(rd_l);
         float frac_l = rd_l - (float)il;
         uint32_t idx_l = wrap_index(il);
         float tap_l = ((float)d->buffer_l[idx_l] * (1.0f - frac_l) +
                        (float)d->buffer_l[next_index(idx_l)] * frac_l) * FROM_LINE;
 
-        float rd_r = (float)d->write_pos - d->current_delay_r;
+        float rd_r = (float)write_pos - current_r;
         int32_t ir = (int32_t)monk_floorf(rd_r);
         float frac_r = rd_r - (float)ir;
         uint32_t idx_r = wrap_index(ir);
         float tap_r = ((float)d->buffer_r[idx_r] * (1.0f - frac_r) +
                        (float)d->buffer_r[next_index(idx_r)] * frac_r) * FROM_LINE;
 
-        d->buffer_l[d->write_pos] = to_line((tap_l * d->feedback + input) * d->mix);
-        d->buffer_r[d->write_pos] = to_line((tap_r * d->feedback + input) * d->mix);
+        d->buffer_l[write_pos] = to_line((tap_l * feedback + input) * mix);
+        d->buffer_r[write_pos] = to_line((tap_r * feedback + input) * mix);
 
         out_l[i] = input + tap_l;
         out_r[i] = input + tap_r;
 
-        d->write_pos = next_index(d->write_pos);
+        write_pos = next_index(write_pos);
     }
+    d->current_delay_l = current_l;
+    d->current_delay_r = current_r;
+    d->write_pos = write_pos;
 }

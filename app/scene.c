@@ -21,12 +21,20 @@
 #define HEAD_Y 60
 
 /* ------------------------------------------------------------------ colour --- */
+/* exact division by 255 for x <= 65025 (the largest value the callers pass) */
+static inline uint32_t div255(uint32_t x)
+{
+    return (x + 1u + (x >> 8)) >> 8;
+}
+
 /* h 0..1535 (six sectors of 256), s and v 0..255 */
 static uint16_t hsv565(uint32_t h, uint32_t s, uint32_t v)
 {
-    uint32_t f = h & 255u, sec = (h >> 8) % 6u, r, g, b;
-    uint32_t p = v * (255u - s) / 255u, q = v * (255u - s * f / 255u) / 255u,
-             t = v * (255u - s * (255u - f) / 255u) / 255u;
+    uint32_t f = h & 255u, sec = h >> 8, r, g, b;   /* callers keep h < 1536; cold guard keeps %6 semantics */
+    if (sec >= 6u)
+        sec %= 6u;
+    uint32_t p = div255(v * (255u - s)), q = div255(v * (255u - div255(s * f))),
+             t = div255(v * (255u - div255(s * (255u - f))));
     switch (sec) {
     case 0: r = v; g = t; b = p; break;
     case 1: r = q; g = v; b = p; break;
@@ -118,7 +126,7 @@ static void ellipse(int32_t cx, int32_t cy, int32_t rx, int32_t ry, uint16_t c, 
         cv_rect(cx - w, cy + y, 2 * w + 1, 1, c);
         if (stripe > 0)
             for (x = -w + (w % stripe); x <= w; x += stripe)
-                cv_rect(cx + x, cy + y, 1, 1, c2);
+                cv_pset(cx + x, cy + y, c2);
     }
 }
 
@@ -225,17 +233,24 @@ static void monk(uint32_t p, int32_t cx, int32_t cy, float s, int32_t open, int3
 static void aura(uint32_t bright, uint32_t t)
 {
     uint16_t pal[64];
+    static uint16_t dx2[SC_W];
+    static int8_t sx[SC_W];
     uint32_t i, x, y, t1 = t / 23u, t2 = t / 31u, t3 = t / 9u;
     for (i = 0; i < 64u; i++) {          /* the palette: a hue band that turns with time, brightness in waves */
         uint32_t wave = (uint32_t)(SIN8[(i * 8u) & 255u] + 128);
-        pal[i] = swap16(hsv565((i * 24u + t / 3u) % 1536u, 230, bright * (80u + wave * 175u / 255u) / 255u));
+        pal[i] = swap16(hsv565((i * 24u + t / 3u) % 1536u, 230, div255(bright * (80u + div255(wave * 175u)))));
+    }
+    for (x = 0; x < SC_W; x++) {         /* x-only terms, shared by all rows */
+        int32_t dx = (int32_t)x - HEAD_X;
+        dx2[x] = (uint16_t)(dx * dx);
+        sx[x] = SIN8[(x * 2u + t1) & 255u];
     }
     for (y = 0; y < SC_H; y++) {
         int32_t dy = (int32_t)y - HEAD_Y, dy2 = dy * dy, rowv = SIN8[(y * 3u + t2) & 255u];
         uint16_t *row = cv_px + y * SC_W;
         for (x = 0; x < SC_W; x++) {
-            int32_t dx = (int32_t)x - HEAD_X, r = (dx * dx + dy2) >> 5;
-            int32_t v = SIN8[(x * 2u + t1) & 255u] + rowv + 2 * SIN8[((uint32_t)r - t3) & 255u];
+            uint32_t r = ((uint32_t)dx2[x] + (uint32_t)dy2) >> 5;
+            int32_t v = sx[x] + rowv + 2 * SIN8[(r - t3) & 255u];
             row[x] = pal[((uint32_t)(v + 512) >> 4) & 63u];
         }
     }
@@ -316,7 +331,7 @@ static void rings(uint32_t t)
             ring[i].t0 = 0;
             continue;
         }
-        b = (LIFE[kind] - age) * (96u + ring[i].v * 159u / 255u) / LIFE[kind];   /* fading */
+        b = (LIFE[kind] - age) * (96u + div255(ring[i].v * 159u)) / LIFE[kind];   /* fading */
         rad = kind == 0u ? 24 + (int32_t)(age * 3u / 10u)                         /* the drum: slow, wide */
             : kind == 1u ? 30 + (int32_t)(age * 6u / 10u)                         /* the cymbals: fast */
                          : 66 + (int32_t)(age / 20u);                              /* the bell: round the head */
@@ -405,7 +420,7 @@ static void draw_scene(void)
  * the stars are fast, 15 at rest) */
 static int scene_due(void)
 {
-    uint32_t now = plat_ms(), every = sc.glow > 0.02f || set.p[P_UNISON] > 1u || ui_drone > 0.02f || sq.run || rush > 0.02f ||
+    uint32_t now = plat_ms(), every = sc.glow > 0.02f || set.p[P_UNISON] > 1u || ui_drone > 0.02f || ritual_run() || rush > 0.02f ||
                                           STYLE[set.preset].flags & ST_RAINBOW
                                           ? 33u : 66u;
     return now - sc.drawn_at >= every;

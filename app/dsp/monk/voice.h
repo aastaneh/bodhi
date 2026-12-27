@@ -50,6 +50,7 @@ typedef struct {
     float pitch_bend_offset; /* semitones, clamped to [-12, 12] */
 
     float glide_param;
+    float glide_rate; /* FM-1 port: 12 / ((glide_param + 0.01) * sample_rate), cached from the setter */
     float min_glide; /* minimum glide for XY pad smoothing, independent of knob */
 
     /* Linear ramp state (matches original Delay Lama's 10-tick ramp) */
@@ -67,6 +68,7 @@ typedef struct {
     uint32_t jitter_counter;
     uint32_t jitter_period;
     float sr_per_vib_tbl;
+    float vib_tbl_inv;    /* FM-1 port: 1 / sr_per_vib_tbl, cached when the sample rate changes */
     float vib_rate_scale; /* FM-1 port: 4^(vibrato_rate * 2 - 1), kept from the setter (was a powf a sample) */
     int32_t period_idx;   /* FM-1 port: grain_period()'s last table index and its period (was a powf a sample) */
     float period_cached;
@@ -76,6 +78,7 @@ typedef struct {
     uint32_t overlap_write_pos;
     uint32_t overlap_read_pos;
     uint32_t overlap_offset;
+    uint32_t overlap_pending; /* samples from overlap_read_pos still holding a grain tail */
 
     float grain[MONK_MAX_GRAIN];
     /* FM-1 port: what the grain in grain[] was built from. A grain depends on
@@ -96,6 +99,10 @@ typedef struct {
     float env_decay;   /* decay time in seconds (0 = instant) */
     float env_sustain; /* sustain level 0-1 (1 = full) */
     float env_release; /* release time in seconds (0 = instant) */
+    /* FM-1 port: the envelope's per-sample steps, cached from the setters and the sample rate */
+    float env_attack_rate;
+    float env_decay_step;
+    float env_release_rate;
 } MonkVoice;
 
 void monk_voice_init(MonkVoice *v, float sample_rate);
