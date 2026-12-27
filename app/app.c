@@ -20,6 +20,7 @@
  * scope. The engine runs only in the audio interrupt: the UI hands it notes through a queue and parameters through
  * prm[], which the render compares with what it last applied. */
 #include "fastmath.h"
+#include "ritual.h"
 #define MONK_NO_MALLOC 1
 #include "synth_internal.h"
 
@@ -62,7 +63,6 @@ static const char *const NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", 
 static const char *const DRONE_NAME[NDRONE] = {"OFF", "ROOT", "+5TH", "+4TH", "+OCT"};
 static const uint8_t DRONE_UP[NDRONE] = {0, 0, 7, 5, 12};
 static const char *const DOCT_NAME[3] = {"LOW", "MID", "HIGH"};   /* the drone's root from C2, C3 or C4 */
-extern const char *const PATTERN_NAME[];                            /* ritual.c's */
 static const pdesc_t PD[NP] = {
     [P_VOWEL] = {"VOWEL", 127, 0},   [P_HEAD] = {"HEAD", 127, 0},       [P_GLIDE] = {"GLIDE", 127, 0},
     [P_VIB] = {"VIBRATO", 127, 0},   [P_VIBRATE] = {"VIB RATE", 127, 0}, [P_BREATH] = {"BREATH", 127, 0},
@@ -140,6 +140,8 @@ typedef struct {
 } settings_t;
 static settings_t set;
 static uint8_t set_dirty;                /* changed since the last save: SAVE is lit */
+static uint8_t leds_valid;
+static uint32_t leds_btn, leds_keys;     /* last LED state passed to the platform */
 
 /* ----------------------------------------------------------------- engine --- */
 static PLAT_POOL MonkSynthEngine eng;    /* ~200 KB: the voices and the echo's lines (dsp/monk) */
@@ -263,7 +265,6 @@ static void apply_params(void)
 
 static volatile uint32_t midi_count;
 static void ui_param_set(uint32_t p, int32_t v);
-#include "ritual.c"                      /* the percussion: the drum, the cymbals, the bell, and their patterns */
 static float tempo_bpm(uint32_t v) { return 30.0f + (float)v * (60.0f / 127.0f); }   /* TEMPO: 30..90 beats a minute */
 static void midi_in(void)                /* audio interrupt: the packets that came in */
 {
@@ -330,14 +331,8 @@ static float gain_now;                   /* glides to MASTER: no step at a block
  * instead of clipping) */
 #define BOOT_MUTE 30870u                 /* 0.7 s at 44.1 kHz */
 #define BOOT_FADE 4410u                  /* 0.1 s */
-static inline float soft_knee(float x)
-{
-    float a = fm_fabsf(x);
-    if (a <= 0.7f)
-        return x;
-    a = 0.7f + 0.3f * fm_tanhf((a - 0.7f) * (1.0f / 0.3f));
-    return x < 0.0f ? -a : a;
-}
+extern float app_output_stage(int32_t *lr, const float *bl, const float *br, uint32_t n,
+                              float gain, float *gain_now);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     static float bl[APP_BLOCK], br[APP_BLOCK];
@@ -350,8 +345,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         gain *= boot_frames < BOOT_MUTE ? 0.0f : (float)(boot_frames - BOOT_MUTE) / (float)BOOT_FADE;
         boot_frames += n;
     }
-    float peak = 0.0f;
-    uint32_t i;
+    float peak;
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     while (q_r != q_w) {                 /* the keys' notes */
@@ -370,22 +364,14 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     {                                    /* the ceremony's percussion: it starts with PLAY, and closes with a cadence */
         uint32_t pat = applied[P_PATTERN];
         int want = drone_run && pat != 0u;
-        if (want && !sq.run)
-            sq_start();
-        else if (!want && sq.run && !sq.stopping)
-            sq_stop();
+        if (want && !ritual_run())
+            ritual_start();
+        else if (!want && ritual_run() && !ritual_stopping())
+            ritual_stop();
         ritual_render(bl, br, n, pat, tempo_bpm(applied[P_TEMPO]), unit(P_ROLL),
                       unit(P_PERC) * unit(P_PERC) * 0.5f, on_speaker);
     }
-    for (i = 0; i < n; i++) {
-        float l = soft_knee(bl[i]), r = soft_knee(br[i]);
-        float a = fm_fabsf(l) > fm_fabsf(r) ? fm_fabsf(l) : fm_fabsf(r);
-        if (a > peak)
-            peak = a;
-        gain_now += (gain - gain_now) * 0.004f;   /* ~5 ms: turning MASTER does not click */
-        lr[2 * i] = (int32_t)(l * gain_now);
-        lr[2 * i + 1] = (int32_t)(r * gain_now);
-    }
+    peak = app_output_stage(lr, bl, br, n, gain, &gain_now);
     ui_level = peak;
     ui_lead = eng.voices[0].env_level;
     ui_drone = monk_synth_drone_active(&eng) ? eng.drone[0].env_level : 0.0f;
@@ -475,6 +461,7 @@ void app_init(void)
     q_r = q_w;
     drone_run = 1;                       /* the drone sings from the start (when DRONE is not OFF) */
     drone_req = 0;
+    leds_valid = 0;
     settings_load();
 }
 
@@ -769,9 +756,18 @@ static void input(void)
         ui.redraw = 1;
     ui.keys = keys;
     ui.btn = btn;
-    plat_glow(1);                            /* the unlit buttons glow, readable in the dark */
-    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u) | (ui.hold ? 1u << B_SEL : 0u) | (drone_run && (set.p[P_DRONE] || set.p[P_PATTERN]) ? 1u << B_PLAY : 0u) |
-                  1u << PAGE[set.page].button, keys);
+    {
+        uint32_t lb = btn | (set_dirty ? 1u << B_SAVE : 0u) | (ui.hold ? 1u << B_SEL : 0u) |
+                      (drone_run && (set.p[P_DRONE] || set.p[P_PATTERN]) ? 1u << B_PLAY : 0u) |
+                      1u << PAGE[set.page].button;
+        if (!leds_valid || lb != leds_btn || keys != leds_keys) {
+            leds_valid = 1;
+            leds_btn = lb;
+            leds_keys = keys;
+            plat_glow(1);                    /* the unlit buttons glow, readable in the dark */
+            plat_leds(lb, keys);
+        }
+    }
 }
 
 void app_input_only(void) { input(); }
@@ -918,7 +914,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "speaker"))      /* the drum voiced for the speaker */
         *got = on_speaker;
     else if (!strcmp(what, "ritual"))       /* the percussion plays */
-        *got = sq.run;
+        *got = ritual_run();
     else if (!strcmp(what, "hits"))         /* strokes so far: the drum's, the cymbals' and the bell's */
         *got = (int)(ui_hit_nga + ui_hit_sil + ui_hit_bell);
     else if (!strcmp(what, "hits_nga"))

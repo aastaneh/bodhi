@@ -5,7 +5,7 @@ usb_manufacturer = "bodhi"
 usb_product = "BODHI FM-1"
 # MonkSynth's DSP (dsp/monk, MIT), at -O2 apart from the unity build; dsp/monk_fm1.h sets it up for the FM-1
 # (fastmath.h instead of libm, no heap, its big tables in the pool)
-o2 = ["dsp/monk/voice.c", "dsp/monk/synth.c", "dsp/monk/delay.c"]
+o2 = ["dsp/monk/voice.c", "dsp/monk/synth.c", "dsp/monk/delay.c", "ritual.c", "output.c"]
 o2_include = ["dsp/monk_fm1.h"]
 include = ["dsp/monk"]
 device_include = ["dsp/device_inc"]   # string.h for the freestanding firmware build
