@@ -47,3 +47,16 @@ All of the above passed on an FM-1 (with m-bootloader 2.4), from Linux, with `bo
   install finished it.
 - The saved settings survived the round trips through Deviant and through V15, and the cut-off update.
 - The checks by hand passed with the same package.
+
+## v0.5.1 (2026-12-27)
+
+The steps above passed on the same FM-1, from Linux, with `bodhi-0.5.1.fwsc` built locally:
+- Upgrade: the v0.5 release's own `.fwsc` from GitHub, D.LEVEL changed to 36 and saved, then 0.5.1: kept (with
+  JAMYANG, TEMPO 90 and ROOT F#).
+- Step 0 in fm1-emu 0.6.0: the splash at 300 ms, the monks and the drone at 2.5 s.
+- Steps 1–4 went bodhi 0.5.1 → Deviant 0.6 (the release's `.fwsc`, its SHA-256 checked) → bodhi → V15 → bodhi.
+- Step 5 was cut off at 11 % of the write by killing the installer; the FM-1 waited in update mode, and the second
+  install finished it.
+- The saved settings survived the round trips through Deviant and through V15, and the cut-off update.
+- The audio load, measured on the FM-1 with a build that reports it (`plat_cpu_pct`): 24 % → 19.5 % with the drone
+  and the ritual, 27.5 % → 22 % with a key held, 12 % → 5 % quiet, against 0.5; no xruns in either.
